@@ -1,0 +1,9 @@
+alembic==1.14.1
+asyncpg==0.30.0
+boto3==1.36.26
+fastapi==0.115.8
+httpx==0.28.1
+psycopg[binary]==3.2.5
+pydantic-settings==2.7.1
+SQLAlchemy[asyncio]==2.0.38
+uvicorn[standard]==0.34.0

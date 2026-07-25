@@ -1,0 +1,193 @@
+# Infrastructure runbook
+
+This stack is intended for one Linux host running Docker Engine with the
+Compose plugin. It keeps the public listener URL at
+`https://zoombla1-gecko.radioca.st/stream`; only the source feeding that mount
+changes during the final cutover.
+
+No production stream starts with a normal `docker compose up`. Development and
+production playout are separate opt-in profiles, and production additionally
+requires an exact confirmation value.
+
+## Host and DNS prerequisites
+
+- A current Linux distribution, Docker Engine, the Compose plugin, and enough
+  local SSD space for the rolling playout cache.
+- Reliable outbound HTTPS, working DNS, synchronized system time, and ports 80
+  and 443 reachable from the internet.
+- DNS records for the public, admin, auth, and uploads hostnames pointing to the
+  server.
+- An SMTP account that can send the first MFA enrollment notification.
+- The Radioca.st source host, source port, username, password, and mount from
+  the provider control panel. The public listener URL does not reveal the
+  source port.
+
+Only Caddy publishes public ports. PostgreSQL, MinIO, Valkey, the API, and
+playout services stay on private Docker networks. The development Icecast port
+binds to `127.0.0.1` only.
+
+## Secrets and configuration
+
+1. Copy `.env.example` to `.env`.
+2. Replace every `REPLACE_WITH_...` value and the sample email/SMTP values.
+3. Set the file mode to owner-only:
+
+   ```bash
+   chmod 600 .env
+   ```
+
+4. Generate unrelated, high-entropy values for every database, storage,
+   session, OIDC, cookie, and playout secret. Do not reuse the owner password.
+   Unless a later step requires a specific encoding, `openssl rand -hex 32`
+   produces a safe 64-character value for each secret. In particular,
+   `APP_DB_PASSWORD` and `VALKEY_PASSWORD` are embedded in connection URLs and
+   **must** contain only hexadecimal characters; URI delimiters, whitespace,
+   quotes, percent signs, and dollar signs are not accepted for those two
+   values. This avoids both URI parsing and Compose interpolation ambiguity.
+5. Generate the owner password with Authelia's Argon2id password-hash command,
+   then base64-encode the complete PHC digest into
+   `ADMIN_PASSWORD_HASH_B64`.
+6. Generate one OIDC client secret. Put its plaintext value in
+   `OIDC_CLIENT_SECRET`; generate Authelia's PBKDF2-SHA512 digest of the same
+   value, base64-encode that complete digest, and put it in
+   `OIDC_CLIENT_SECRET_DIGEST_B64`.
+7. Generate a PEM RSA private key for the Authelia OIDC provider and
+   base64-encode the complete PEM into `AUTHELIA_OIDC_PRIVATE_KEY_B64`.
+8. Set `OAUTH2_PROXY_COOKIE_SECRET` to the URL-safe base64 encoding of exactly
+   32 random bytes.
+
+Never commit `.env`, generated hashes, keys, source credentials, or MFA
+material. The launch operator should also restrict access to Docker itself;
+users able to inspect containers can read environment-provided secrets.
+
+Before starting anything, validate interpolation and service structure:
+
+```bash
+docker compose config --quiet
+```
+
+## Base application startup
+
+Build and start the public site, API, worker, database, storage, and
+authentication services:
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=200 api ingestion-worker authelia oauth2-proxy caddy
+```
+
+Then:
+
+1. Open the admin hostname and sign in as the one configured owner.
+2. Complete MFA enrollment. Register two independent factors, preferably a
+   WebAuthn security key/passkey-capable authenticator plus TOTP, and store the
+   recovery material offline.
+3. Sign out fully and verify that a new private-browser session cannot reach
+   either the admin page or `/api/admin/*` without authentication and MFA.
+4. Upload a small MP3 batch and verify complete, duplicate, failed, and
+   needs-review results before importing the full library.
+
+For a large initial import, add worker replicas only after observing CPU, disk,
+network, MinIO, and database load:
+
+```bash
+docker compose up -d --scale ingestion-worker=3
+```
+
+The browser uploads at bounded concurrency. Each worker validates MP3 content,
+measures loudness and true peak, fingerprints content, attempts configured
+recognition, and either appends a confident track to the loop or sends it to
+metadata review.
+
+## Safe development-stream rehearsal
+
+The development profile creates a loopback-only Icecast output and cannot
+target Radioca.st:
+
+```bash
+docker compose --profile development-stream up -d --build
+docker compose --profile development-stream ps
+```
+
+Listen through an SSH tunnel or from the server itself at
+`http://127.0.0.1:${DEV_ICECAST_PORT}/stream`. Test:
+
+- continuous looping through multiple complete cycles;
+- drag-and-drop ordering;
+- late and early Play Next requests;
+- Play Now with a short fade;
+- controller, Liquidsoap, API, and whole-host restarts;
+- loss and recovery of the API or object store while cached fallback audio
+  remains available;
+- consistent perceived loudness and absence of clipping.
+
+Stop the rehearsal profile before production:
+
+```bash
+docker compose --profile development-stream stop \
+  playout-controller-dev liquidsoap-dev icecast-dev
+```
+
+## Production cutover
+
+Keep SAM Broadcaster feeding the live mount throughout preparation. Immediately
+before the scheduled cutover:
+
+1. Confirm backups and the restore rehearsal.
+2. Set the real `RADIOCAST_PORT`, `RADIOCAST_USER`,
+   `RADIOCAST_PASSWORD`, and `RADIOCAST_MOUNT`.
+3. Stop SAM's source connection and verify it has disconnected.
+4. Set this exact, case-sensitive value:
+
+   ```dotenv
+   PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_RADIOCAST
+   ```
+
+5. Start only the production profile:
+
+   ```bash
+   docker compose --profile production-stream up -d --build
+   docker compose --profile production-stream ps
+   docker compose logs --tail=200 liquidsoap-production \
+     playout-controller-production
+   ```
+
+6. Verify the unchanged public stream URL from a separate network, then verify
+   the public web player, metadata, Play Next, and one controlled Play Now.
+
+The Liquidsoap entrypoint validates the approved Radioca.st host, source port,
+protocol, mount, and production confirmation. A shared file lock also prevents
+the development and production Liquidsoap services from owning the output at
+the same time.
+
+Verify the source protocol in the provider control panel and use `https`
+whenever it is available. Plain `http` exposes the source credential and audio
+to the network; if Radioca.st confirms that its assigned source port has no TLS
+option, record that deployment decision and set
+`ALLOW_PLAINTEXT_SOURCE=RADIOCAST_REQUIRES_HTTP`. Without that separate
+acknowledgement, the production output refuses to start over plaintext.
+
+To roll back, stop the production controller and Liquidsoap before reconnecting
+SAM:
+
+```bash
+docker compose --profile production-stream stop \
+  playout-controller-production liquidsoap-production
+```
+
+## Backups and routine operations
+
+Back up and restore-test all of the following:
+
+- PostgreSQL databases (`zbm_radio` and `authelia`);
+- the MinIO media bucket and its version history;
+- Authelia runtime/OIDC material and the encrypted authentication database;
+- the `.env` file through a secure secrets backup process;
+- the playout cache only if fast warm recovery is important (the media bucket
+  remains authoritative).
+
+Monitor container health, ingestion failures, free disk space, database and
+MinIO growth, authentication bans, certificate renewal, controller heartbeat,
+and external stream availability. Periodically abort abandoned multipart
+uploads in MinIO and rehearse restoring onto a clean host.

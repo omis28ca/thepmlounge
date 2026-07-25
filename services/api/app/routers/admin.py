@@ -1,0 +1,641 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.audit import add_audit_record
+from app.db import get_session, utcnow
+from app.models import (
+    AuditRecord,
+    IngestionJob,
+    IngestionStatus,
+    PlaylistEntry,
+    PriorityQueueEntry,
+    QueueMode,
+    QueueStatus,
+    Track,
+    TrackStatus,
+)
+from app.schemas import (
+    AuditRecordView,
+    IngestionJobView,
+    PlaylistAddRequest,
+    PlaylistReorderRequest,
+    PlaylistView,
+    QueueCreateRequest,
+    QueueEntryView,
+    TrackApprovalRequest,
+    TrackDetail,
+    TrackPage,
+    TrackPatch,
+    TrackSummary,
+    UploadCompleteRequest,
+    UploadInitiateRequest,
+    UploadInitiateResponse,
+)
+from app.security import AdminIdentity, require_admin
+from app.services.playlist import (
+    add_track,
+    append_ready_track,
+    get_playlist,
+    remove_entry,
+    reorder,
+)
+from app.services.playout import cancel_queue_entry, enqueue, queue_view
+from app.services.uploads import abort_upload, complete_upload, initiate_upload
+
+router = APIRouter(
+    prefix="/admin",
+    tags=["admin"],
+    dependencies=[Depends(require_admin)],
+)
+
+
+@router.get("/me")
+async def me(identity: AdminIdentity = Depends(require_admin)) -> dict[str, str]:
+    return {"subject": identity.subject, "auth_source": identity.source}
+
+
+@router.get("/tracks", response_model=TrackPage)
+async def list_tracks(
+    q: str | None = Query(default=None, min_length=1, max_length=100),
+    track_status: TrackStatus | None = Query(default=None, alias="status"),
+    include_archived: bool = False,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=10_000_000),
+    session: AsyncSession = Depends(get_session),
+) -> TrackPage:
+    filters = []
+    if not include_archived:
+        filters.append(Track.status != TrackStatus.ARCHIVED)
+    if track_status:
+        filters.append(Track.status == track_status)
+    if q:
+        pattern = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                Track.artist.ilike(pattern),
+                Track.title.ilike(pattern),
+                Track.album.ilike(pattern),
+                Track.original_filename.ilike(pattern),
+            )
+        )
+    total = int(await session.scalar(select(func.count()).select_from(Track).where(*filters)) or 0)
+    tracks = list(
+        (
+            await session.scalars(
+                select(Track)
+                .where(*filters)
+                .order_by(Track.created_at.desc(), Track.id)
+                .offset(offset)
+                .limit(limit)
+            )
+        ).all()
+    )
+    return TrackPage(
+        items=[TrackSummary.model_validate(track) for track in tracks],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/tracks/{track_id}", response_model=TrackDetail)
+async def get_track(
+    track_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+) -> TrackDetail:
+    track = await session.get(Track, track_id)
+    if not track:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="track not found")
+    return TrackDetail.model_validate(track)
+
+
+@router.patch("/tracks/{track_id}", response_model=TrackDetail)
+async def patch_track(
+    track_id: uuid.UUID,
+    body: TrackPatch,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> TrackDetail:
+    async with session.begin():
+        track = await session.get(Track, track_id, with_for_update=True)
+        if not track:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="track not found")
+        if track.status == TrackStatus.ARCHIVED:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="track is archived")
+        changes = body.model_dump(exclude_unset=True)
+        for field, value in changes.items():
+            setattr(track, field, value)
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="track.update",
+            resource_type="track",
+            resource_id=str(track.id),
+            detail={"fields": sorted(changes)},
+        )
+        await session.flush()
+        return TrackDetail.model_validate(track)
+
+
+@router.delete(
+    "/tracks/{track_id}",
+    status_code=204,
+    response_class=Response,
+    response_model=None,
+)
+async def archive_track(
+    track_id: uuid.UUID,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    async with session.begin():
+        track = await session.get(Track, track_id, with_for_update=True)
+        if not track:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="track not found")
+        if track.status == TrackStatus.ARCHIVED:
+            return
+        playlist_entry_id = await session.scalar(
+            select(PlaylistEntry.id).where(PlaylistEntry.track_id == track_id)
+        )
+        if playlist_entry_id:
+            await remove_entry(session, playlist_entry_id)
+        await session.execute(
+            update(PriorityQueueEntry)
+            .where(
+                PriorityQueueEntry.track_id == track_id,
+                PriorityQueueEntry.status.in_([QueueStatus.QUEUED, QueueStatus.CLAIMED]),
+            )
+            .values(status=QueueStatus.CANCELED, finished_at=utcnow())
+        )
+        track.status = TrackStatus.ARCHIVED
+        track.enabled = False
+        track.archived_at = utcnow()
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="track.archive",
+            resource_type="track",
+            resource_id=str(track.id),
+        )
+
+
+@router.post("/tracks/{track_id}/restore", response_model=TrackDetail)
+async def restore_track(
+    track_id: uuid.UUID,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> TrackDetail:
+    async with session.begin():
+        track = await session.get(Track, track_id, with_for_update=True)
+        if not track:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="track not found")
+        if track.status != TrackStatus.ARCHIVED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="track is not archived"
+            )
+        was_fully_approved = bool(
+            track.analyzed_at
+            and track.artist
+            and track.artist.strip()
+            and track.title
+            and track.title.strip()
+            and not track.failure_code
+        )
+        track.status = TrackStatus.READY if was_fully_approved else TrackStatus.NEEDS_REVIEW
+        track.enabled = True
+        track.archived_at = None
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="track.restore",
+            resource_type="track",
+            resource_id=str(track.id),
+        )
+        await session.flush()
+        return TrackDetail.model_validate(track)
+
+
+@router.post("/tracks/{track_id}/approve", response_model=TrackDetail)
+async def approve_track(
+    track_id: uuid.UUID,
+    request: Request,
+    body: TrackApprovalRequest | None = None,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> TrackDetail:
+    async with session.begin():
+        track = await session.get(Track, track_id, with_for_update=True)
+        if not track:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="track not found")
+        if track.status != TrackStatus.NEEDS_REVIEW:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="only a track needing review can be approved",
+            )
+        if (
+            not track.artist
+            or not track.artist.strip()
+            or not track.title
+            or not track.title.strip()
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="artist and title are required before approval",
+            )
+        duplicate_of = track.duplicate_of
+        acknowledge_duplicate = bool(body and body.acknowledge_duplicate)
+        if (
+            track.failure_code == "possible_duplicate"
+            and duplicate_of
+            and not acknowledge_duplicate
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "message": "explicit duplicate acknowledgement is required",
+                    "duplicate_of": str(duplicate_of),
+                },
+            )
+        track.artist = track.artist.strip()
+        track.title = track.title.strip()
+        track.status = TrackStatus.READY
+        track.enabled = True
+        if duplicate_of and acknowledge_duplicate:
+            analysis_metadata = dict(track.analysis_metadata)
+            analysis_metadata["duplicate_review"] = {
+                "acknowledged": True,
+                "actor": identity.subject,
+                "at": utcnow().isoformat(),
+            }
+            track.analysis_metadata = analysis_metadata
+        track.failure_code = None
+        track.failure_message = None
+        await session.execute(
+            update(IngestionJob)
+            .where(
+                IngestionJob.track_id == track.id,
+                IngestionJob.status == IngestionStatus.NEEDS_REVIEW,
+            )
+            .values(
+                status=IngestionStatus.COMPLETE,
+                error_code=None,
+                error_message=None,
+                progress_percent=100,
+            )
+        )
+        auto_added = False
+        if request.app.state.settings.auto_add_ready_tracks:
+            _, auto_added = await append_ready_track(
+                session,
+                track=track,
+                actor=identity.subject,
+            )
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="track.approve",
+            resource_type="track",
+            resource_id=str(track.id),
+            detail={
+                "auto_added_to_playlist": auto_added,
+                "duplicate_acknowledged": bool(duplicate_of and acknowledge_duplicate),
+                "duplicate_of": str(duplicate_of) if duplicate_of else None,
+            },
+        )
+        await session.flush()
+        return TrackDetail.model_validate(track)
+
+
+@router.post(
+    "/uploads/initiate",
+    response_model=UploadInitiateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_upload(
+    body: UploadInitiateRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> UploadInitiateResponse:
+    async with session.begin():
+        track, job, response = await initiate_upload(
+            session, request.app.state.storage, request.app.state.settings, body
+        )
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="upload.initiate",
+            resource_type="ingestion_job",
+            resource_id=str(job.id),
+            detail={"track_id": str(track.id), "size_bytes": track.size_bytes},
+        )
+        return response
+
+
+@router.post("/uploads/{job_id}/complete", response_model=IngestionJobView)
+async def finish_upload(
+    job_id: uuid.UUID,
+    body: UploadCompleteRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> IngestionJobView:
+    async with session.begin():
+        job = await complete_upload(
+            session, request.app.state.storage, job_id=job_id, parts=body.parts
+        )
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="upload.complete",
+            resource_type="ingestion_job",
+            resource_id=str(job.id),
+            detail={"track_id": str(job.track_id)},
+        )
+        return IngestionJobView.model_validate(job)
+
+
+@router.delete(
+    "/uploads/{job_id}",
+    status_code=204,
+    response_class=Response,
+    response_model=None,
+)
+async def cancel_upload(
+    job_id: uuid.UUID,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    async with session.begin():
+        job = await abort_upload(session, request.app.state.storage, job_id=job_id)
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="upload.cancel",
+            resource_type="ingestion_job",
+            resource_id=str(job.id),
+        )
+
+
+@router.get("/ingestion-jobs", response_model=list[IngestionJobView])
+async def list_ingestion_jobs(
+    job_status: IngestionStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=500),
+    session: AsyncSession = Depends(get_session),
+) -> list[IngestionJobView]:
+    statement = select(IngestionJob)
+    if job_status:
+        statement = statement.where(IngestionJob.status == job_status)
+    jobs = list(
+        (
+            await session.scalars(statement.order_by(IngestionJob.created_at.desc()).limit(limit))
+        ).all()
+    )
+    return [IngestionJobView.model_validate(job) for job in jobs]
+
+
+@router.post("/ingestion-jobs/{job_id}/retry", response_model=IngestionJobView)
+async def retry_ingestion_job(
+    job_id: uuid.UUID,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> IngestionJobView:
+    async with session.begin():
+        job = await session.get(IngestionJob, job_id, with_for_update=True)
+        if not job:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="job not found")
+        await session.refresh(job, attribute_names=["track"])
+        if job.status not in {IngestionStatus.FAILED, IngestionStatus.NEEDS_REVIEW}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="only failed or review jobs may be retried",
+            )
+        job.status = IngestionStatus.QUEUED
+        job.progress_percent = 1
+        job.error_code = None
+        job.error_message = None
+        job.locked_at = None
+        job.worker_id = None
+        job.track.status = TrackStatus.QUEUED
+        job.track.failure_code = None
+        job.track.failure_message = None
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="ingestion.retry",
+            resource_type="ingestion_job",
+            resource_id=str(job.id),
+        )
+        await session.flush()
+        return IngestionJobView.model_validate(job)
+
+
+@router.get("/playlist", response_model=PlaylistView)
+async def read_playlist(session: AsyncSession = Depends(get_session)) -> PlaylistView:
+    return await get_playlist(session)
+
+
+@router.post("/playlist/entries", response_model=PlaylistView, status_code=201)
+async def create_playlist_entry(
+    body: PlaylistAddRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> PlaylistView:
+    async with session.begin():
+        entry, version = await add_track(
+            session,
+            track_id=body.track_id,
+            position=body.position,
+            actor=identity.subject,
+        )
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="playlist.add",
+            resource_type="playlist_entry",
+            resource_id=str(entry.id),
+            detail={"track_id": str(body.track_id), "version": version},
+        )
+    return await get_playlist(session)
+
+
+@router.put("/playlist/order", response_model=PlaylistView)
+async def reorder_playlist(
+    body: PlaylistReorderRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> PlaylistView:
+    async with session.begin():
+        result = await reorder(session, entry_ids=body.entry_ids, expected_version=body.version)
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="playlist.reorder",
+            resource_type="playlist",
+            resource_id="main",
+            detail={"version": result.version, "entry_count": len(result.entries)},
+        )
+        return result
+
+
+@router.delete(
+    "/playlist/entries/{entry_id}",
+    status_code=204,
+    response_class=Response,
+    response_model=None,
+)
+async def delete_playlist_entry(
+    entry_id: uuid.UUID,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    async with session.begin():
+        version = await remove_entry(session, entry_id)
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="playlist.remove",
+            resource_type="playlist_entry",
+            resource_id=str(entry_id),
+            detail={"version": version},
+        )
+
+
+async def _queue_create(
+    mode: QueueMode,
+    body: QueueCreateRequest,
+    request: Request,
+    identity: AdminIdentity,
+    session: AsyncSession,
+) -> QueueEntryView:
+    async with session.begin():
+        entry = await enqueue(
+            session,
+            track_id=body.track_id,
+            mode=mode,
+            fade_seconds=request.app.state.settings.crossfade_seconds,
+            actor=identity.subject,
+        )
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action=f"queue.{mode.value}",
+            resource_type="priority_queue_entry",
+            resource_id=str(entry.id),
+            detail={
+                "track_id": str(body.track_id),
+                "transition_seconds": request.app.state.settings.crossfade_seconds,
+            },
+        )
+        return queue_view(entry)
+
+
+@router.post("/queue/play-next", response_model=QueueEntryView, status_code=201)
+async def play_next(
+    body: QueueCreateRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> QueueEntryView:
+    return await _queue_create(QueueMode.PLAY_NEXT, body, request, identity, session)
+
+
+@router.post("/queue/play-now", response_model=QueueEntryView, status_code=201)
+async def play_now(
+    body: QueueCreateRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> QueueEntryView:
+    return await _queue_create(QueueMode.PLAY_NOW, body, request, identity, session)
+
+
+@router.get("/queue", response_model=list[QueueEntryView])
+async def list_queue(
+    include_history: bool = False,
+    limit: int = Query(default=100, ge=1, le=500),
+    session: AsyncSession = Depends(get_session),
+) -> list[QueueEntryView]:
+    statement = select(PriorityQueueEntry).options(selectinload(PriorityQueueEntry.track))
+    if not include_history:
+        statement = statement.where(
+            PriorityQueueEntry.status.in_(
+                [QueueStatus.QUEUED, QueueStatus.CLAIMED, QueueStatus.PLAYING]
+            )
+        )
+    entries = list(
+        (
+            await session.scalars(
+                statement.order_by(PriorityQueueEntry.created_at, PriorityQueueEntry.id).limit(
+                    limit
+                )
+            )
+        ).all()
+    )
+    return [queue_view(entry) for entry in entries]
+
+
+@router.delete("/queue/{entry_id}", response_model=QueueEntryView)
+async def cancel_queued_track(
+    entry_id: uuid.UUID,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> QueueEntryView:
+    async with session.begin():
+        entry = await cancel_queue_entry(session, entry_id)
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="queue.cancel",
+            resource_type="priority_queue_entry",
+            resource_id=str(entry.id),
+        )
+        return queue_view(entry)
+
+
+@router.get("/audit", response_model=list[AuditRecordView])
+async def audit_log(
+    before: datetime | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    session: AsyncSession = Depends(get_session),
+) -> list[AuditRecordView]:
+    statement = select(AuditRecord)
+    if before:
+        statement = statement.where(AuditRecord.created_at < before)
+    records = list(
+        (
+            await session.scalars(
+                statement.order_by(AuditRecord.created_at.desc(), AuditRecord.id).limit(limit)
+            )
+        ).all()
+    )
+    return [AuditRecordView.model_validate(record) for record in records]

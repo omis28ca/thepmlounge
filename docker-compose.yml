@@ -1,0 +1,617 @@
+name: zoom-black-magic
+
+x-service-security: &service-security
+  security_opt:
+    - no-new-privileges:true
+  restart: unless-stopped
+
+x-api-environment: &api-environment
+  APP_ENV: production
+  DATABASE_URL: postgresql+asyncpg://zbm_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@postgres:5432/zbm_radio
+  S3_ENDPOINT_URL: https://${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ACCESS_KEY_ID: ${MINIO_APP_ACCESS_KEY:?Set MINIO_APP_ACCESS_KEY}
+  S3_SECRET_ACCESS_KEY: ${MINIO_APP_SECRET_KEY:?Set MINIO_APP_SECRET_KEY}
+  S3_BUCKET: ${S3_BUCKET:-zoom-media}
+  S3_FORCE_PATH_STYLE: "true"
+  TRUSTED_PROXY_CIDRS: 172.29.10.2/32
+  PROXY_IDENTITY_HEADER: X-Authenticated-User
+  PROXY_GROUPS_HEADER: X-Authenticated-Groups
+  REQUIRED_ADMIN_GROUP: zbm-admin
+  ADMIN_SUBJECT: ${ADMIN_USERNAME:-owner}
+  ALLOWED_ADMIN_ORIGIN: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
+  DEV_AUTH_BYPASS: "false"
+  PLAYOUT_API_TOKEN: ${PLAYOUT_API_TOKEN:?Set a 32+ character PLAYOUT_API_TOKEN}
+  PLAYOUT_CLAIM_LEASE_SECONDS: "${PLAYOUT_CLAIM_LEASE_SECONDS:-90}"
+  CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
+  PUBLIC_STREAM_URL: ${PUBLIC_STREAM_URL:-https://zoombla1-gecko.radioca.st/stream}
+  AUTO_ADD_READY_TRACKS: "${AUTO_ADD_READY_TRACKS:-true}"
+  LOUDNESS_TARGET_LUFS: ${LOUDNESS_TARGET_LUFS:--14}
+  TRUE_PEAK_TARGET_DBFS: ${TRUE_PEAK_TARGET_DBFS:--1}
+  ACOUSTID_API_KEY: ${ACOUSTID_API_KEY:-}
+  AUDD_API_TOKEN: ${AUDD_API_TOKEN:-}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+x-controller-environment: &controller-environment
+  API_BASE_URL: http://api:8000
+  PLAYOUT_API_TOKEN: ${PLAYOUT_API_TOKEN:?Set a 32+ character PLAYOUT_API_TOKEN}
+  PLAYOUT_INSTANCE_ID: ${PLAYOUT_INSTANCE_ID:-zbm-primary}
+  LIQUIDSOAP_SOCKET: /run/zbm-playout/liquidsoap.sock
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_ACCESS_KEY_ID: ${MINIO_CACHE_ACCESS_KEY:?Set MINIO_CACHE_ACCESS_KEY}
+  S3_SECRET_ACCESS_KEY: ${MINIO_CACHE_SECRET_KEY:?Set MINIO_CACHE_SECRET_KEY}
+  S3_BUCKET: ${S3_BUCKET:-zoom-media}
+  CACHE_ROOT: /var/lib/zoom-radio
+  CACHE_MAX_BYTES: ${CACHE_MAX_BYTES:-21474836480}
+  CACHE_MIN_TRACKS: ${CACHE_MIN_TRACKS:-20}
+  DEFAULT_TRACK_SECONDS: ${DEFAULT_TRACK_SECONDS:-240}
+  PREFETCH_LEAD_SECONDS: ${PREFETCH_LEAD_SECONDS:-12}
+  CONTROLLER_POLL_SECONDS: ${CONTROLLER_POLL_SECONDS:-1}
+  HEARTBEAT_SECONDS: ${HEARTBEAT_SECONDS:-10}
+  CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
+
+services:
+  caddy:
+    <<: *service-security
+    image: caddy:2.11.4-alpine
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-zoomblackmagic.com}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
+      AUTH_DOMAIN: ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
+      UPLOADS_DOMAIN: ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
+      S3_BUCKET: ${S3_BUCKET:-zoom-media}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge:
+      app:
+        ipv4_address: 172.29.10.2
+        aliases:
+          - ${PUBLIC_DOMAIN:-zoomblackmagic.com}
+          - ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
+          - ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
+          - ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+      authelia:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  web:
+    <<: *service-security
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+    expose:
+      - "3000"
+    networks:
+      - app
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  api:
+    <<: *service-security
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    environment: *api-environment
+    command:
+      - /bin/sh
+      - -ec
+      - alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers
+    expose:
+      - "8000"
+    networks:
+      app:
+        ipv4_address: 172.29.10.3
+      data:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live',timeout=3)",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  ingestion-worker:
+    <<: *service-security
+    build:
+      context: ./services/api
+      dockerfile: Dockerfile
+    environment:
+      <<: *api-environment
+      WORKER_ID: ${INGESTION_WORKER_ID:-ingestion-1}
+    command: ["python", "-m", "app.worker.main"]
+    networks:
+      - app
+      - data
+    depends_on:
+      api:
+        condition: service_healthy
+      caddy:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp:size=4g,mode=1777
+
+  postgres:
+    <<: *service-security
+    image: postgres:17.10-alpine3.24
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Set POSTGRES_SUPERUSER_PASSWORD}
+      POSTGRES_DB: postgres
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      AUTHELIA_DB_PASSWORD: ${AUTHELIA_DB_PASSWORD:?Set AUTHELIA_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/00-create-databases.sh:/docker-entrypoint-initdb.d/00-create-databases.sh:ro
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  minio:
+    <<: *service-security
+    image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
+    command: server /data --address :9000
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      MINIO_BROWSER: "off"
+      MINIO_API_CORS_ALLOW_ORIGIN: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
+    expose:
+      - "9000"
+    volumes:
+      - minio_data:/data
+    networks:
+      - app
+      - data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:9000/minio/health/live",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  minio-init:
+    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["/bin/sh", "/bootstrap/init.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY:?Set MINIO_APP_ACCESS_KEY}
+      MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY:?Set MINIO_APP_SECRET_KEY}
+      MINIO_CACHE_ACCESS_KEY: ${MINIO_CACHE_ACCESS_KEY:?Set MINIO_CACHE_ACCESS_KEY}
+      MINIO_CACHE_SECRET_KEY: ${MINIO_CACHE_SECRET_KEY:?Set MINIO_CACHE_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET:-zoom-media}
+      ADMIN_ORIGIN: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
+    volumes:
+      - ./infra/minio:/bootstrap:ro
+    networks:
+      - data
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  valkey:
+    <<: *service-security
+    image: valkey/valkey:8.1.9-alpine3.24
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+    command:
+      - /bin/sh
+      - -ec
+      - exec valkey-server --appendonly yes --requirepass "$$VALKEY_PASSWORD"
+    volumes:
+      - valkey_data:/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli --no-auth-warning -a \"$$VALKEY_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  auth-secrets-init:
+    image: alpine:3.24.0
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ADMIN_PASSWORD_HASH_B64: ${ADMIN_PASSWORD_HASH_B64:?Set ADMIN_PASSWORD_HASH_B64}
+      OIDC_CLIENT_SECRET_DIGEST_B64: ${OIDC_CLIENT_SECRET_DIGEST_B64:?Set OIDC_CLIENT_SECRET_DIGEST_B64}
+      AUTHELIA_OIDC_PRIVATE_KEY_B64: ${AUTHELIA_OIDC_PRIVATE_KEY_B64:?Set AUTHELIA_OIDC_PRIVATE_KEY_B64}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-owner}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Station Owner}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+    command: ["/bin/sh", "/bootstrap/decode-secrets.sh"]
+    volumes:
+      - ./infra/authelia/decode-secrets.sh:/bootstrap/decode-secrets.sh:ro
+      - auth_runtime:/runtime
+
+  authelia:
+    <<: *service-security
+    image: authelia/authelia:4.39.20
+    environment:
+      X_AUTHELIA_CONFIG_FILTERS: template
+      AUTHELIA_SESSION_SECRET: ${AUTHELIA_SESSION_SECRET:?Set AUTHELIA_SESSION_SECRET}
+      AUTHELIA_STORAGE_ENCRYPTION_KEY: ${AUTHELIA_STORAGE_ENCRYPTION_KEY:?Set AUTHELIA_STORAGE_ENCRYPTION_KEY}
+      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET: ${AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET:?Set reset JWT secret}
+      AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET: ${AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET:?Set OIDC HMAC secret}
+      AUTHELIA_STORAGE_POSTGRES_PASSWORD: ${AUTHELIA_DB_PASSWORD:?Set AUTHELIA_DB_PASSWORD}
+      AUTHELIA_SESSION_REDIS_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
+      AUTHELIA_NOTIFIER_SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP_PASSWORD}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-owner}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Station Owner}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-zoomblackmagic.com}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
+      AUTH_DOMAIN: ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-zbm-admin-web}
+      SMTP_ADDRESS: ${SMTP_ADDRESS:?Set SMTP_ADDRESS, for example submission://smtp.example.com:587}
+      SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP_USERNAME}
+      SMTP_SENDER: ${SMTP_SENDER:?Set SMTP_SENDER}
+      TZ: ${TZ:-America/Los_Angeles}
+    volumes:
+      - ./infra/authelia/configuration.yml:/config/configuration.yml:ro
+      - auth_runtime:/runtime:ro
+    expose:
+      - "9091"
+    networks:
+      - app
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      auth-secrets-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "authelia",
+          "healthcheck",
+          "--config",
+          "/config/configuration.yml",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  oauth2-proxy:
+    <<: *service-security
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.3
+    environment:
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: Zoom Black Magic
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://${AUTH_DOMAIN:-auth.zoomblackmagic.com}
+      OAUTH2_PROXY_CLIENT_ID: ${OIDC_CLIENT_ID:-zbm-admin-web}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET}
+      OAUTH2_PROXY_REDIRECT_URL: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}/oauth2/callback
+      OAUTH2_PROXY_SCOPE: openid profile email groups
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: groups
+      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: email
+      OAUTH2_PROXY_OIDC_USER_ID_CLAIM: preferred_username
+      OAUTH2_PROXY_INSECURE_OIDC_SKIP_NONCE: "false"
+      OAUTH2_PROXY_ALLOWED_GROUPS: zbm-admin
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+      OAUTH2_PROXY_PASS_ACCESS_TOKEN: "false"
+      OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER: "false"
+      OAUTH2_PROXY_SET_AUTHORIZATION_HEADER: "false"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_SESSION_STORE_TYPE: redis
+      OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://:${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}@valkey:6379/1
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?Set OAUTH2_PROXY_COOKIE_SECRET}
+      OAUTH2_PROXY_COOKIE_NAME: __Host-zbm_admin
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: strict
+      OAUTH2_PROXY_COOKIE_EXPIRE: 8h
+      OAUTH2_PROXY_COOKIE_REFRESH: 15m
+      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST: "true"
+      OAUTH2_PROXY_COOKIE_CSRF_EXPIRE: 10m
+      OAUTH2_PROXY_TRUSTED_PROXY_IPS: 172.29.10.2/32
+      OAUTH2_PROXY_REAL_CLIENT_IP_HEADER: X-Forwarded-For
+      OAUTH2_PROXY_STANDARD_LOGGING: "true"
+      OAUTH2_PROXY_AUTH_LOGGING: "true"
+      OAUTH2_PROXY_REQUEST_LOGGING: "true"
+    expose:
+      - "4180"
+    networks:
+      - app
+      - data
+    depends_on:
+      authelia:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+
+  playout-init:
+    image: alpine:3.24.0
+    profiles: ["development-stream", "production-stream"]
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    command: ["/bin/sh", "/bootstrap/init-playout.sh"]
+    volumes:
+      - ./playout/init-playout.sh:/bootstrap/init-playout.sh:ro
+      - playout_state:/var/lib/zoom-radio
+      - playout_runtime:/run/zbm-playout
+
+  icecast-dev:
+    image: libretime/icecast:2.5.0-alpine
+    profiles: ["development-stream"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ICECAST_SOURCE_PASSWORD: ${DEV_ICECAST_SOURCE_PASSWORD:-development-source-secret}
+      ICECAST_RELAY_PASSWORD: ${DEV_ICECAST_RELAY_PASSWORD:-development-relay-secret}
+      ICECAST_ADMIN_USERNAME: ${DEV_ICECAST_ADMIN_USERNAME:-admin}
+      ICECAST_ADMIN_PASSWORD: ${DEV_ICECAST_ADMIN_PASSWORD:-development-admin-secret}
+      ICECAST_ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+      ICECAST_LOCATION: Local development only
+      ICECAST_HOSTNAME: localhost
+    ports:
+      - "127.0.0.1:${DEV_ICECAST_PORT:-8000}:8000"
+    networks:
+      - playout
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/status-json.xsl"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  liquidsoap-dev:
+    <<: *service-security
+    build:
+      context: ./playout/liquidsoap
+      dockerfile: Dockerfile
+    profiles: ["development-stream"]
+    user: "10001:10001"
+    environment:
+      STREAM_MODE: development
+      STREAM_OUTPUT_HOST: icecast-dev
+      STREAM_OUTPUT_PORT: "8000"
+      STREAM_OUTPUT_PROTOCOL: http
+      STREAM_OUTPUT_USER: source
+      STREAM_OUTPUT_PASSWORD: ${DEV_ICECAST_SOURCE_PASSWORD:-development-source-secret}
+      STREAM_OUTPUT_MOUNT: /stream
+      CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
+      STREAM_BITRATE_KBPS: ${STREAM_BITRATE_KBPS:-192}
+      STATION_NAME: ${STATION_NAME:-Zoom Black Magic}
+      STATION_GENRE: ${STATION_GENRE:-Jazz Soul R&B}
+      STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Zoom Black Magic Radio}
+      STATION_URL: https://${PUBLIC_DOMAIN:-zoomblackmagic.com}
+    volumes:
+      - playout_state:/var/lib/zoom-radio:ro
+      - playout_runtime:/run/zbm-playout
+    networks:
+      - playout
+    depends_on:
+      playout-init:
+        condition: service_completed_successfully
+      icecast-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/zbm-playout/liquidsoap.sock && kill -0 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  playout-controller-dev:
+    <<: *service-security
+    build:
+      context: ./playout/controller
+      dockerfile: Dockerfile
+    profiles: ["development-stream"]
+    user: "10001:10001"
+    environment:
+      <<: *controller-environment
+      STREAM_MODE: development
+    volumes:
+      - playout_state:/var/lib/zoom-radio
+      - playout_runtime:/run/zbm-playout
+    networks:
+      - app
+      - data
+      - playout
+    depends_on:
+      api:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      liquidsoap-dev:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,time; p='/run/zbm-playout/controller.health'; raise SystemExit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<45 else 1)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  liquidsoap-production:
+    <<: *service-security
+    build:
+      context: ./playout/liquidsoap
+      dockerfile: Dockerfile
+    profiles: ["production-stream"]
+    user: "10001:10001"
+    environment:
+      STREAM_MODE: production
+      PRODUCTION_STREAM_CONFIRM: ${PRODUCTION_STREAM_CONFIRM:-}
+      STREAM_OUTPUT_HOST: ${RADIOCAST_HOST:-zoombla1-gecko.radioca.st}
+      STREAM_OUTPUT_PORT: "${RADIOCAST_PORT:-0}"
+      STREAM_OUTPUT_PROTOCOL: ${RADIOCAST_PROTOCOL:?Set the verified Radioca source protocol}
+      ALLOW_PLAINTEXT_SOURCE: ${ALLOW_PLAINTEXT_SOURCE:-}
+      STREAM_OUTPUT_USER: ${RADIOCAST_USER:-source}
+      STREAM_OUTPUT_PASSWORD: "${RADIOCAST_PASSWORD:-}"
+      STREAM_OUTPUT_MOUNT: ${RADIOCAST_MOUNT:-/stream}
+      CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
+      STREAM_BITRATE_KBPS: ${STREAM_BITRATE_KBPS:-192}
+      STATION_NAME: ${STATION_NAME:-Zoom Black Magic}
+      STATION_GENRE: ${STATION_GENRE:-Jazz Soul R&B}
+      STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Zoom Black Magic Radio}
+      STATION_URL: https://${PUBLIC_DOMAIN:-zoomblackmagic.com}
+    volumes:
+      - playout_state:/var/lib/zoom-radio:ro
+      - playout_runtime:/run/zbm-playout
+    networks:
+      - playout
+    depends_on:
+      playout-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/zbm-playout/liquidsoap.sock && kill -0 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  playout-controller-production:
+    <<: *service-security
+    build:
+      context: ./playout/controller
+      dockerfile: Dockerfile
+    profiles: ["production-stream"]
+    user: "10001:10001"
+    environment:
+      <<: *controller-environment
+      STREAM_MODE: production
+      PRODUCTION_STREAM_CONFIRM: ${PRODUCTION_STREAM_CONFIRM:-}
+    volumes:
+      - playout_state:/var/lib/zoom-radio
+      - playout_runtime:/run/zbm-playout
+    networks:
+      - app
+      - data
+      - playout
+    depends_on:
+      api:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      liquidsoap-production:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import os,time; p='/run/zbm-playout/controller.health'; raise SystemExit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<45 else 1)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+networks:
+  edge:
+  app:
+    ipam:
+      config:
+        - subnet: 172.29.10.0/24
+  data:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.29.20.0/24
+  playout:
+    ipam:
+      config:
+        - subnet: 172.29.30.0/24
+
+volumes:
+  auth_runtime:
+  caddy_config:
+  caddy_data:
+  minio_data:
+  playout_runtime:
+  playout_state:
+  postgres_data:
+  valkey_data:

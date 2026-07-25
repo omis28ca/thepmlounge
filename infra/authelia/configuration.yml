@@ -1,0 +1,135 @@
+# yaml-language-server: $schema=https://www.authelia.com/schemas/4.39/json-schema/configuration.json
+
+server:
+  address: tcp://0.0.0.0:9091/
+
+log:
+  level: info
+  format: json
+
+theme: auto
+default_2fa_method: webauthn
+
+totp:
+  disable: false
+  issuer: Zoom Black Magic
+  algorithm: sha1
+  digits: 6
+  period: 30
+  skew: 1
+  secret_size: 32
+  disable_reuse_security_policy: true
+
+webauthn:
+  disable: false
+  enable_passkey_login: false
+  experimental_enable_passkey_uv_two_factors: false
+  experimental_enable_passkey_upgrade: false
+  display_name: Zoom Black Magic
+  attestation_conveyance_preference: indirect
+  timeout: 60 seconds
+  selection_criteria:
+    attachment: ""
+    discoverability: preferred
+    user_verification: preferred
+
+authentication_backend:
+  refresh_interval: always
+  password_reset:
+    disable: true
+  password_change:
+    disable: true
+  file:
+    path: /runtime/users_database.yml
+    watch: false
+    search:
+      email: false
+      case_insensitive: false
+    password:
+      algorithm: argon2
+      argon2:
+        variant: argon2id
+        iterations: 3
+        memory: 65536
+        parallelism: 4
+        key_length: 32
+        salt_length: 16
+
+access_control:
+  default_policy: deny
+  rules:
+    - domain: '{{ env "AUTH_DOMAIN" }}'
+      policy: bypass
+
+regulation:
+  modes:
+    - ip
+  max_retries: 5
+  find_time: 5 minutes
+  ban_time: 15 minutes
+
+session:
+  name: zbm_authelia
+  same_site: lax
+  inactivity: 15 minutes
+  expiration: 8 hours
+  remember_me: -1
+  cookies:
+    - domain: '{{ env "AUTH_DOMAIN" }}'
+      authelia_url: 'https://{{ env "AUTH_DOMAIN" }}'
+  redis:
+    host: valkey
+    port: 6379
+    database_index: 0
+    maximum_active_connections: 8
+    minimum_idle_connections: 1
+
+storage:
+  postgres:
+    address: tcp://postgres:5432
+    database: authelia
+    schema: public
+    username: authelia
+    timeout: 5 seconds
+
+notifier:
+  disable_startup_check: false
+  smtp:
+    address: '{{ env "SMTP_ADDRESS" }}'
+    username: '{{ env "SMTP_USERNAME" }}'
+    sender: '{{ env "SMTP_SENDER" }}'
+    subject: "[Zoom Black Magic] {title}"
+    timeout: 10 seconds
+    disable_require_tls: false
+    disable_starttls: false
+
+identity_providers:
+  oidc:
+    enforce_pkce: always
+    enable_pkce_plain_challenge: false
+    minimum_parameter_entropy: 16
+    jwks:
+      - key_id: zbm-rs256
+        algorithm: RS256
+        use: sig
+        key: {{ secret "/runtime/oidc-private-key.pem" | mindent 10 "|" | msquote }}
+    clients:
+      - client_id: '{{ env "OIDC_CLIENT_ID" }}'
+        client_name: Zoom Black Magic Studio
+        client_secret: '{{ secret "/runtime/oidc-client-secret-digest" }}'
+        public: false
+        authorization_policy: two_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - 'https://{{ env "ADMIN_DOMAIN" }}/oauth2/callback'
+        scopes:
+          - openid
+          - profile
+          - email
+          - groups
+        response_types:
+          - code
+        grant_types:
+          - authorization_code
+        token_endpoint_auth_method: client_secret_basic

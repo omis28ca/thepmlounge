@@ -1,0 +1,154 @@
+{
+	email {$ACME_EMAIL}
+	admin 127.0.0.1:2019
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+(strip_untrusted_identity_keep_authorization) {
+	request_header -X-Authenticated-User
+	request_header -X-Authenticated-Groups
+	request_header -X-Auth-Request-User
+	request_header -X-Auth-Request-Email
+	request_header -X-Auth-Request-Groups
+	request_header -X-Auth-Request-Preferred-Username
+	request_header -X-Forwarded-User
+	request_header -X-Forwarded-Groups
+}
+
+(strip_untrusted_identity) {
+	request_header -Authorization
+	import strip_untrusted_identity_keep_authorization
+}
+
+(public_security_headers) {
+	header {
+		-Server
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+	}
+}
+
+(private_security_headers) {
+	header {
+		-Server
+		Cache-Control "no-store"
+		Pragma "no-cache"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Referrer-Policy "no-referrer"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+	}
+}
+
+{$PUBLIC_DOMAIN} {
+	encode zstd gzip
+	import public_security_headers
+
+	@admin_path path /admin /admin/*
+	redir @admin_path https://{$ADMIN_DOMAIN}{uri} 302
+
+	@public_api path /api/public/*
+	handle @public_api {
+		import strip_untrusted_identity
+		reverse_proxy api:8000
+	}
+
+	handle {
+		import strip_untrusted_identity
+		reverse_proxy web:3000
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	import private_security_headers
+
+	handle /oauth2/* {
+		route {
+			import strip_untrusted_identity
+			reverse_proxy oauth2-proxy:4180 {
+				header_up X-Real-IP {remote_host}
+				header_up X-Forwarded-For {remote_host}
+				header_up X-Forwarded-Host {host}
+				header_up X-Forwarded-Proto {scheme}
+				header_up X-Forwarded-Uri {uri}
+			}
+		}
+	}
+
+	handle /auth/logout {
+		redir * /oauth2/sign_out?rd=https%3A%2F%2F{$ADMIN_DOMAIN}%2Fauth%2Fprovider-logout 302
+	}
+
+	handle /auth/provider-logout {
+		redir * https://{$AUTH_DOMAIN}/logout?rd=https%3A%2F%2F{$PUBLIC_DOMAIN}%2F 302
+	}
+
+	route {
+		import strip_untrusted_identity
+
+		forward_auth oauth2-proxy:4180 {
+			uri /oauth2/auth
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Uri {uri}
+			copy_headers X-Auth-Request-User>X-Authenticated-User X-Auth-Request-Groups>X-Authenticated-Groups
+
+			@unauthorized status 401
+			handle_response @unauthorized {
+				redir * /oauth2/sign_in?rd={scheme}://{host}{uri} 302
+			}
+		}
+
+		@internal_api path /api/internal/*
+		respond @internal_api 404
+
+		@admin_public_api path /api/public/*
+		handle @admin_public_api {
+			request_header -X-Authenticated-User
+			request_header -X-Authenticated-Groups
+			reverse_proxy api:8000
+		}
+
+		@admin_api path /api/admin/*
+		reverse_proxy @admin_api api:8000
+
+		reverse_proxy web:3000
+	}
+}
+
+{$AUTH_DOMAIN} {
+	encode zstd gzip
+	import private_security_headers
+	route {
+		# OIDC's token endpoint uses client_secret_basic, so this host must keep
+		# Authorization while still discarding all client-supplied identity.
+		import strip_untrusted_identity_keep_authorization
+		reverse_proxy authelia:9091
+	}
+}
+
+{$UPLOADS_DOMAIN} {
+	import private_security_headers
+
+	@unsupported_method not method GET HEAD PUT POST DELETE OPTIONS
+	respond @unsupported_method 405
+
+	@outside_bucket not path /{$S3_BUCKET} /{$S3_BUCKET}/*
+	respond @outside_bucket 404
+
+	route {
+		request_header -X-Authenticated-User
+		request_header -X-Authenticated-Groups
+		request_header -X-Auth-Request-User
+		request_header -X-Auth-Request-Groups
+		reverse_proxy minio:9000
+	}
+}
