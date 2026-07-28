@@ -7,6 +7,7 @@ settings.server.socket.permissions := 0o660
 settings.server.timeout := 10.
 settings.lufs.track_gain_target := -14.
 
+stream_mode = environment.get("STREAM_MODE")
 output_host = environment.get("STREAM_OUTPUT_HOST")
 output_port = int_of_string(environment.get("STREAM_OUTPUT_PORT"))
 output_protocol = environment.get(default="http", "STREAM_OUTPUT_PROTOCOL")
@@ -65,22 +66,46 @@ output_transport =
     http.transport.unix
   end
 
-output.icecast(
-  id="radio_output",
-  transport=output_transport,
-  host=output_host,
-  port=output_port,
-  user=output_user,
-  password=output_password,
-  mount=output_mount,
-  name=station_name,
-  genre=station_genre,
-  description=station_description,
-  url=station_url,
-  public=true,
-  encoding="UTF-8",
-  send_icy_metadata=true,
-  fallible=false,
-  %mp3(bitrate=__STREAM_BITRATE_KBPS__, samplerate=44100, stereo=true),
-  radio
-)
+# The verified production source (falcon.shoutca.st) speaks legacy SHOUTcast v1,
+# not the Icecast2 HTTP-PUT protocol: no URL mount path, and the provider
+# multiplexes mount points by suffixing the source password itself (e.g.
+# "secret:#1" for /stream, "secret:#2" for /live). STREAM_OUTPUT_PASSWORD must
+# already be in that combined form for production. The loopback development
+# rehearsal keeps using the real Icecast2 protocol against icecast-dev.
+if stream_mode == "production" then
+  output.shoutcast(
+    id="radio_output",
+    transport=output_transport,
+    host=output_host,
+    port=output_port,
+    user=output_user,
+    password=output_password,
+    name=station_name,
+    genre=station_genre,
+    public=true,
+    send_icy_metadata=true,
+    fallible=false,
+    %mp3(bitrate=__STREAM_BITRATE_KBPS__, samplerate=44100, stereo=true),
+    radio
+  )
+else
+  output.icecast(
+    id="radio_output",
+    transport=output_transport,
+    host=output_host,
+    port=output_port,
+    user=output_user,
+    password=output_password,
+    mount=output_mount,
+    name=station_name,
+    genre=station_genre,
+    description=station_description,
+    url=station_url,
+    public=true,
+    encoding="UTF-8",
+    send_icy_metadata=true,
+    fallible=false,
+    %mp3(bitrate=__STREAM_BITRATE_KBPS__, samplerate=44100, stereo=true),
+    radio
+  )
+end

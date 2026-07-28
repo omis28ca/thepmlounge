@@ -68,8 +68,8 @@ case "$STREAM_MODE" in
       echo "fatal: production output requires PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_RADIOCAST" >&2
       exit 78
     fi
-    if [ "$STREAM_OUTPUT_HOST" != "zoombla1-gecko.radioca.st" ]; then
-      echo "fatal: production output host is not the approved Radioca.st host" >&2
+    if [ "$STREAM_OUTPUT_HOST" != "falcon.shoutca.st" ]; then
+      echo "fatal: production output host is not the approved Radioca.st source host" >&2
       exit 78
     fi
     if [ "$STREAM_OUTPUT_MOUNT" != "/stream" ]; then
