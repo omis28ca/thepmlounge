@@ -53,6 +53,10 @@ radio =
     fade_out=crossfade_seconds,
     radio
   )
+# crossfade()'s output is typed fallible even when its input is infallible
+# (the fallback chain always ends in blank(), so it never actually runs dry).
+# mksafe() restores the infallible type so output.icecast(fallible=false) typechecks.
+radio = mksafe(radio)
 
 output_transport =
   if output_protocol == "https" then

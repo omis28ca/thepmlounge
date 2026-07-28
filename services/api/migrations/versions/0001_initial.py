@@ -348,7 +348,7 @@ def upgrade() -> None:
             ["now_playing_queue_entry_id"],
             ["priority_queue_entries.id"],
             ondelete="SET NULL",
-            name="fk_station_state_now_playing_queue_entry_id_priority_queue_entries",
+            name="fk_station_state_now_playing_queue_entry_id_pq_entries",
         ),
         sa.ForeignKeyConstraint(
             ["now_playing_track_id"],
