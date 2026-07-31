@@ -4,7 +4,8 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, or_, select, update
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -12,6 +13,7 @@ from app.audit import add_audit_record
 from app.db import get_session, utcnow
 from app.models import (
     AuditRecord,
+    ContentFingerprint,
     IngestionJob,
     IngestionStatus,
     PlaylistEntry,
@@ -43,6 +45,7 @@ from app.services.playlist import (
     add_track,
     append_ready_track,
     get_playlist,
+    get_station_state,
     place_track_first,
     remove_entry,
     reorder,
@@ -153,18 +156,29 @@ async def patch_track(
     response_class=Response,
     response_model=None,
 )
-async def archive_track(
+async def permanently_delete_track(
     track_id: uuid.UUID,
     request: Request,
     identity: AdminIdentity = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> None:
     async with session.begin():
+        station = await get_station_state(session, lock=True)
         track = await session.get(Track, track_id, with_for_update=True)
         if not track:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="track not found")
-        if track.status == TrackStatus.ARCHIVED:
+        if track.media_deleted_at:
             return
+        if station.now_playing_track_id == track_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="wait until this song finishes before deleting it",
+            )
+        if track.status not in {TrackStatus.READY, TrackStatus.ARCHIVED}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="only songs in the library can be permanently deleted",
+            )
         playlist_entry_id = await session.scalar(
             select(PlaylistEntry.id).where(PlaylistEntry.track_id == track_id)
         )
@@ -178,16 +192,36 @@ async def archive_track(
             )
             .values(status=QueueStatus.CANCELED, finished_at=utcnow())
         )
+        try:
+            removed_versions = await run_in_threadpool(
+                request.app.state.storage.purge_object,
+                bucket=track.object_bucket,
+                key=track.object_key,
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="the song could not be removed from storage; nothing was changed",
+            ) from exc
+        await session.execute(
+            delete(ContentFingerprint).where(ContentFingerprint.track_id == track_id)
+        )
+        deleted_at = utcnow()
         track.status = TrackStatus.ARCHIVED
         track.enabled = False
-        track.archived_at = utcnow()
+        track.archived_at = deleted_at
+        track.media_deleted_at = deleted_at
         add_audit_record(
             session,
             request,
             identity,
-            action="track.archive",
+            action="track.delete_permanently",
             resource_type="track",
             resource_id=str(track.id),
+            detail={
+                "original_filename": track.original_filename,
+                "stored_versions_removed": removed_versions,
+            },
         )
 
 
@@ -205,6 +239,11 @@ async def restore_track(
         if track.status != TrackStatus.ARCHIVED:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="track is not archived"
+            )
+        if track.media_deleted_at:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="track media was permanently deleted and cannot be restored",
             )
         was_fully_approved = bool(
             track.analyzed_at

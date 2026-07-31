@@ -1465,6 +1465,21 @@ select:focus-visible {
   opacity: 0.5;
 }
 
+.track-actions .delete-track-button {
+  border-color: rgba(214, 96, 86, 0.38);
+  color: rgba(255, 166, 157, 0.82);
+}
+
+.track-actions .delete-track-button:hover:not(:disabled) {
+  border-color: #d66056;
+  color: #ffaaa2;
+}
+
+.track-actions .delete-track-button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
 .library-empty-state {
   display: grid;
   min-height: 22rem;

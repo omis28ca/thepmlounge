@@ -201,6 +201,7 @@ export function AdminConsole() {
   const [notice, setNotice] = useState<string | null>(null);
   const [apiConnected, setApiConnected] = useState(false);
   const [showEntireLoop, setShowEntireLoop] = useState(false);
+  const [deletingTrackId, setDeletingTrackId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const libraryQueryRef = useRef({ query: "", offset: 0 });
   const reportedFailedTrackIds = useRef(new Set<string>());
@@ -502,6 +503,43 @@ export function AdminConsole() {
       await loadConsole();
     } catch {
       announce("The track could not be removed from the loop.");
+    }
+  };
+
+  const deleteFromLibrary = async (track: Track) => {
+    if (nowPlaying.track?.id === track.id) {
+      announce(`Wait until ${track.title} finishes before deleting it.`);
+      return;
+    }
+    if (
+      !window.confirm(
+        `Permanently delete “${track.title}”?\n\nThis removes the MP3 from storage and cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    if (!apiConnected) {
+      announce("The station must be connected before a song can be deleted.");
+      return;
+    }
+
+    setDeletingTrackId(track.id);
+    try {
+      await apiRequest(`/admin/tracks/${track.id}`, { method: "DELETE" });
+      if (libraryTracks.length === 1 && libraryOffset > 0) {
+        const previousOffset = Math.max(0, libraryOffset - LIBRARY_PAGE_SIZE);
+        setLibraryOffset(previousOffset);
+        libraryQueryRef.current = {
+          query: libraryQueryRef.current.query,
+          offset: previousOffset,
+        };
+      }
+      announce(`${track.title} was permanently deleted.`);
+      await loadConsole();
+    } catch {
+      announce("The song could not be deleted. It is still in your library.");
+    } finally {
+      setDeletingTrackId(null);
     }
   };
 
@@ -952,6 +990,26 @@ export function AdminConsole() {
                               title="Fade into this track now"
                             >
                               Play now
+                            </button>
+                            <button
+                              className="delete-track-button"
+                              type="button"
+                              onClick={() => void deleteFromLibrary(track)}
+                              title={
+                                currentTrack?.id === track.id
+                                  ? "Wait until this song finishes"
+                                  : "Permanently delete this song"
+                              }
+                              disabled={
+                                deletingTrackId === track.id ||
+                                currentTrack?.id === track.id
+                              }
+                            >
+                              {deletingTrackId === track.id
+                                ? "Deleting…"
+                                : currentTrack?.id === track.id
+                                  ? "On air"
+                                  : "Delete"}
                             </button>
                           </>
                         ) : (

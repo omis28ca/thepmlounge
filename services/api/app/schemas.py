@@ -89,6 +89,7 @@ class TrackDetail(TrackSummary):
     analysis_metadata: dict[str, Any]
     analyzed_at: datetime | None
     archived_at: datetime | None
+    media_deleted_at: datetime | None
 
 
 class TrackPage(StrictModel):

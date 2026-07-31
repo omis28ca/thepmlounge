@@ -142,6 +142,7 @@ class Track(TimestampMixin, Base):
     failure_message: Mapped[str | None] = mapped_column(Text)
     analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    media_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     ingestion_jobs: Mapped[list[IngestionJob]] = relationship(
         back_populates="track", cascade="all, delete-orphan"

@@ -106,6 +106,43 @@ class ObjectStorage:
     def download_file(self, *, bucket: str, key: str, destination: Path) -> None:
         self.client.download_file(bucket, key, str(destination))
 
+    def purge_object(self, *, bucket: str, key: str) -> int:
+        """Permanently remove an object, including every stored version."""
+        stored_versions: list[dict[str, str]] = []
+        paginator = self.client.get_paginator("list_object_versions")
+        for page in paginator.paginate(Bucket=bucket, Prefix=key):
+            for collection in ("Versions", "DeleteMarkers"):
+                for item in page.get(collection, []):
+                    if item.get("Key") != key:
+                        continue
+                    version = {"Key": key}
+                    if item.get("VersionId") is not None:
+                        version["VersionId"] = str(item["VersionId"])
+                    stored_versions.append(version)
+
+        if not stored_versions:
+            # This covers unversioned S3-compatible stores and is idempotent
+            # when the object has already disappeared.
+            self.client.delete_object(Bucket=bucket, Key=key)
+            return 1
+
+        deleted = 0
+        for start in range(0, len(stored_versions), 1000):
+            batch = stored_versions[start : start + 1000]
+            response = self.client.delete_objects(
+                Bucket=bucket,
+                Delete={"Objects": batch, "Quiet": True},
+            )
+            errors = response.get("Errors", [])
+            if errors:
+                reasons = ", ".join(
+                    f"{error.get('Code', 'unknown')}: {error.get('Message', 'delete failed')}"
+                    for error in errors[:3]
+                )
+                raise RuntimeError(f"object version purge failed: {reasons}")
+            deleted += len(batch)
+        return deleted
+
 
 def storage_from_request(request) -> ObjectStorage:
     return request.app.state.storage
