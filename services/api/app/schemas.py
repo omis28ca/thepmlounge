@@ -284,6 +284,59 @@ class PublicStatusResponse(StrictModel):
     message: str | None
 
 
+class StudioConfigView(StrictModel):
+    preferred_mic_device_id: str | None = None
+    preferred_mic_label: str | None = None
+    mic_hotkey: str
+    mic_live: bool
+    session_active: bool
+
+
+class StudioConfigUpdate(StrictModel):
+    preferred_mic_device_id: str | None = Field(default=None, max_length=1024)
+    preferred_mic_label: str | None = Field(default=None, max_length=255)
+    mic_hotkey: str = Field(min_length=1, max_length=100)
+
+
+class StudioSessionView(StrictModel):
+    session_id: uuid.UUID
+    publish_token: str
+    whip_url: str
+    expires_at: datetime
+
+
+class StudioSessionHeartbeat(StrictModel):
+    session_id: uuid.UUID
+
+
+class StudioMicLiveRequest(StrictModel):
+    session_id: uuid.UUID
+    live: bool
+
+
+class StudioMicLiveView(StrictModel):
+    live: bool
+
+
+class StudioPlayoutState(StrictModel):
+    live: bool
+    session_active: bool
+    heartbeat_at: datetime | None
+
+
+class MediaMTXAuthRequest(StrictModel):
+    user: str = ""
+    password: str = ""
+    token: str = ""
+    ip: str = ""
+    action: str
+    path: str
+    protocol: str
+    id: str = ""
+    query: str = ""
+    userAgent: str = ""
+
+
 class PlayoutHeartbeatRequest(StrictModel):
     instance_id: SafeText
     stream_online: bool

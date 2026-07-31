@@ -31,6 +31,11 @@ x-api-environment: &api-environment
   ACOUSTID_API_KEY: ${ACOUSTID_API_KEY:-}
   AUDD_API_TOKEN: ${AUDD_API_TOKEN:-}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  STUDIO_PUBLISH_TOKEN_SECRET: ${STUDIO_PUBLISH_TOKEN_SECRET:?Set a 32+ character STUDIO_PUBLISH_TOKEN_SECRET}
+  STUDIO_READER_USER: ${STUDIO_READER_USER:-studio-reader}
+  STUDIO_READER_PASSWORD: ${STUDIO_READER_PASSWORD:?Set a 32+ character STUDIO_READER_PASSWORD}
+  STUDIO_PUBLISH_TOKEN_TTL_SECONDS: "${STUDIO_PUBLISH_TOKEN_TTL_SECONDS:-3600}"
+  STUDIO_SESSION_TIMEOUT_SECONDS: "${STUDIO_SESSION_TIMEOUT_SECONDS:-12}"
 
 x-controller-environment: &controller-environment
   API_BASE_URL: http://api:8000
@@ -50,6 +55,7 @@ x-controller-environment: &controller-environment
   CONTROLLER_POLL_SECONDS: ${CONTROLLER_POLL_SECONDS:-1}
   HEARTBEAT_SECONDS: ${HEARTBEAT_SECONDS:-10}
   CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
+  STUDIO_DUCK_GAIN: "${STUDIO_DUCK_GAIN:-0.25}"
 
 services:
   caddy:
@@ -396,6 +402,28 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
 
+  mediamtx:
+    <<: *service-security
+    image: bluenviron/mediamtx:1.19.3
+    profiles: ["development-stream", "production-stream"]
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS:-admin.zoomblackmagic.com}
+      MTX_WEBRTCALLOWORIGINS: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
+    ports:
+      - "8189:8189/udp"
+      - "8189:8189/tcp"
+    volumes:
+      - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
+    networks:
+      - app
+      - playout
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+
   playout-init:
     image: alpine:3.24.0
     profiles: ["development-stream", "production-stream"]
@@ -454,6 +482,7 @@ services:
       STATION_GENRE: ${STATION_GENRE:-Jazz Soul R&B}
       STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Zoom Black Magic Radio}
       STATION_URL: https://${PUBLIC_DOMAIN:-zoomblackmagic.com}
+      STUDIO_MIC_URL: rtsp://${STUDIO_READER_USER:-studio-reader}:${STUDIO_READER_PASSWORD:?Set STUDIO_READER_PASSWORD}@mediamtx:8554/studio-mic
     volumes:
       - playout_state:/var/lib/zoom-radio:ro
       - playout_runtime:/run/zbm-playout
@@ -464,6 +493,8 @@ services:
         condition: service_completed_successfully
       icecast-dev:
         condition: service_healthy
+      mediamtx:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "test -S /run/zbm-playout/liquidsoap.sock && kill -0 1"]
       interval: 10s
@@ -534,6 +565,7 @@ services:
       STATION_GENRE: ${STATION_GENRE:-Jazz Soul R&B}
       STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Zoom Black Magic Radio}
       STATION_URL: https://${PUBLIC_DOMAIN:-zoomblackmagic.com}
+      STUDIO_MIC_URL: rtsp://${STUDIO_READER_USER:-studio-reader}:${STUDIO_READER_PASSWORD:?Set STUDIO_READER_PASSWORD}@mediamtx:8554/studio-mic
     volumes:
       - playout_state:/var/lib/zoom-radio:ro
       - playout_runtime:/run/zbm-playout
@@ -542,6 +574,8 @@ services:
     depends_on:
       playout-init:
         condition: service_completed_successfully
+      mediamtx:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "test -S /run/zbm-playout/liquidsoap.sock && kill -0 1"]
       interval: 10s

@@ -311,6 +311,24 @@ class StationState(TimestampMixin, Base):
     now_playing_track: Mapped[Track | None] = relationship(foreign_keys=[now_playing_track_id])
 
 
+class StudioState(TimestampMixin, Base):
+    """Singleton browser-studio configuration and short-lived live session."""
+
+    __tablename__ = "studio_state"
+    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    preferred_mic_device_id: Mapped[str | None] = mapped_column(Text)
+    preferred_mic_label: Mapped[str | None] = mapped_column(String(255))
+    mic_hotkey: Mapped[str] = mapped_column(
+        String(100), default="Control+Shift+KeyM", nullable=False
+    )
+    mic_live: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, unique=True)
+    session_subject: Mapped[str | None] = mapped_column(String(255))
+    session_last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class PlaybackEvent(Base):
     __tablename__ = "playback_events"
     __table_args__ = (

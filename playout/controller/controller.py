@@ -86,6 +86,7 @@ class Config:
     poll_seconds: float
     heartbeat_seconds: float
     crossfade_seconds: float
+    studio_duck_gain: float = 0.25
 
     @classmethod
     def from_env(cls) -> Config:
@@ -96,6 +97,9 @@ class Config:
             "BROADCAST_TO_RADIOCAST"
         ):
             raise ValueError("production controller requires explicit stream confirmation")
+        studio_duck_gain = positive_float_env("STUDIO_DUCK_GAIN", 0.25)
+        if studio_duck_gain > 0.8:
+            raise ValueError("STUDIO_DUCK_GAIN must be no greater than 0.8")
         return cls(
             api_base_url=required_env("API_BASE_URL").rstrip("/"),
             api_token=required_env("PLAYOUT_API_TOKEN"),
@@ -114,6 +118,7 @@ class Config:
             poll_seconds=positive_float_env("CONTROLLER_POLL_SECONDS", 1),
             heartbeat_seconds=positive_float_env("HEARTBEAT_SECONDS", 10),
             crossfade_seconds=positive_float_env("CROSSFADE_SECONDS", 4),
+            studio_duck_gain=studio_duck_gain,
         )
 
 
@@ -186,6 +191,20 @@ class Claim:
             duration_seconds=duration,
             replay_gain_db=max(-40.0, min(gain, 40.0)),
         )
+
+
+@dataclass(frozen=True)
+class StudioPlayoutState:
+    live: bool
+    session_active: bool
+
+    @classmethod
+    def from_payload(cls, payload: Mapping[str, Any]) -> StudioPlayoutState:
+        live = payload.get("live")
+        active = payload.get("session_active")
+        if not isinstance(live, bool) or not isinstance(active, bool):
+            raise ValueError("invalid studio state payload")
+        return cls(live=live and active, session_active=active)
 
 
 def _optional_text(value: object) -> str | None:
@@ -335,6 +354,8 @@ class Api(Protocol):
 
     def heartbeat(self, online: bool, message: str | None = None) -> None: ...
 
+    def studio_state(self) -> StudioPlayoutState: ...
+
 
 class ApiClient:
     def __init__(
@@ -426,6 +447,13 @@ class ApiClient:
             },
         )
 
+    def studio_state(self) -> StudioPlayoutState:
+        response = self.client.get(
+            f"{self.base_url}/api/internal/playout/studio-state"
+        )
+        response.raise_for_status()
+        return StudioPlayoutState.from_payload(response.json())
+
 
 class Liquidsoap(Protocol):
     def push(self, queue: str, uri: str) -> None: ...
@@ -436,11 +464,15 @@ class Liquidsoap(Protocol):
 
     def output_online(self) -> bool: ...
 
+    def set_studio_live(self, live: bool, duck_gain: float) -> None: ...
+
 
 class LiquidsoapClient:
     def __init__(self, path: Path, timeout: float = 5):
         self.path = path
         self.timeout = timeout
+        self._studio_music_gain = 1.0
+        self._studio_mic_gain = 0.0
 
     def command(self, command: str) -> str:
         if "\n" in command or "\r" in command:
@@ -488,6 +520,24 @@ class LiquidsoapClient:
         if any(word in status for word in ("disconnected", "stopped", "not connected")):
             return False
         return any(word in status for word in ("connected", "running", "started", "on"))
+
+    def set_studio_live(self, live: bool, duck_gain: float) -> None:
+        target_music = duck_gain if live else 1.0
+        target_mic = 1.0 if live else 0.0
+        steps = 6 if live else 12
+        total_seconds = 0.3 if live else 0.9
+        start_music = self._studio_music_gain
+        start_mic = self._studio_mic_gain
+        for step in range(1, steps + 1):
+            ratio = step / steps
+            music = start_music + ((target_music - start_music) * ratio)
+            microphone = start_mic + ((target_mic - start_mic) * ratio)
+            self.command(f"studio.music_gain {music:.4f}")
+            self.command(f"studio.mic_gain {microphone:.4f}")
+            if step != steps:
+                time.sleep(total_seconds / steps)
+        self._studio_music_gain = target_music
+        self._studio_mic_gain = target_mic
 
 
 class Cache:
@@ -688,6 +738,7 @@ class PlayoutController:
         self.clock = clock
         self.state = store.load()
         self.last_heartbeat = 0.0
+        self.studio_live = False
 
     def _save(self) -> None:
         self.store.save(self.state)
@@ -943,6 +994,28 @@ class PlayoutController:
         self.api.heartbeat(online, None if online else "Liquidsoap output unavailable")
         self.last_heartbeat = now
 
+    def sync_studio(self) -> None:
+        try:
+            studio = self.api.studio_state()
+        except Exception:
+            if self.studio_live:
+                self.liquidsoap.set_studio_live(False, self.config.studio_duck_gain)
+                self.studio_live = False
+            raise
+        if studio.live == self.studio_live:
+            return
+        self.liquidsoap.set_studio_live(studio.live, self.config.studio_duck_gain)
+        self.studio_live = studio.live
+
+    def run_studio_forever(self) -> None:
+        """Keep microphone safety control independent from track downloads."""
+        while True:
+            try:
+                self.sync_studio()
+            except Exception:
+                LOGGER.exception("Studio control check failed; music-only mode enforced")
+            time.sleep(min(self.config.poll_seconds, 1.0))
+
     def touch_health(self) -> None:
         path = self.config.liquidsoap_socket.parent / "controller.health"
         path.touch()
@@ -952,6 +1025,11 @@ class PlayoutController:
             LOGGER.warning("waiting for Liquidsoap socket")
             self.touch_health()
             time.sleep(self.config.poll_seconds)
+        threading.Thread(
+            target=self.run_studio_forever,
+            name="studio-control",
+            daemon=True,
+        ).start()
         reconciled = False
         while True:
             try:

@@ -1,0 +1,37 @@
+logLevel: info
+logDestinations: [stdout]
+
+authMethod: http
+authHTTPAddress: http://api:8000/api/internal/studio/media-auth
+authHTTPExclude:
+  - action: api
+  - action: metrics
+  - action: pprof
+
+api: false
+metrics: false
+pprof: false
+playback: false
+hls: false
+rtmp: false
+srt: false
+moq: false
+
+rtsp: true
+rtspAddress: :8554
+rtspTransports: [tcp]
+
+webrtc: true
+webrtcAddress: :8889
+webrtcEncryption: false
+webrtcAllowOrigins: ["*"]
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: []
+
+paths:
+  studio-mic:
+    source: publisher
+    overridePublisher: false
+    maxReaders: 2

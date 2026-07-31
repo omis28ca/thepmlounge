@@ -23,6 +23,7 @@ from controller import (
     PlayoutController,
     Prepared,
     StateStore,
+    StudioPlayoutState,
     format_datetime,
 )
 
@@ -97,6 +98,8 @@ class FakeApi:
         self.start_calls: list[str] = []
         self.finish_calls: list[FinishRecord] = []
         self.start_failures = 0
+        self.studio = StudioPlayoutState(live=False, session_active=False)
+        self.studio_failure = False
 
     def claim(self, kind: str, request_id: str) -> Claim | None:
         self.claim_calls.append((kind, request_id))
@@ -123,6 +126,11 @@ class FakeApi:
 
     def heartbeat(self, online: bool, message: str | None = None) -> None:
         del online, message
+
+    def studio_state(self) -> StudioPlayoutState:
+        if self.studio_failure:
+            raise httpx.ReadTimeout("studio state unavailable")
+        return self.studio
 
 
 class FakeCache:
@@ -154,6 +162,7 @@ class FakeLiquidsoap:
         self.pushes: list[tuple[str, str]] = []
         self.skips: list[str] = []
         self.fail_push = False
+        self.studio_calls: list[tuple[bool, float]] = []
 
     def marker(self) -> str:
         return self.session
@@ -168,6 +177,9 @@ class FakeLiquidsoap:
 
     def output_online(self) -> bool:
         return True
+
+    def set_studio_live(self, live: bool, duck_gain: float) -> None:
+        self.studio_calls.append((live, duck_gain))
 
 
 class FakeS3:
@@ -184,6 +196,29 @@ class FakeS3:
 
 
 class ControllerContractTests(unittest.TestCase):
+    def test_studio_sync_ducks_and_api_failure_restores_music(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            api = FakeApi()
+            liquidsoap = FakeLiquidsoap()
+            controller = PlayoutController(
+                api=api,
+                cache=FakeCache(root),  # type: ignore[arg-type]
+                liquidsoap=liquidsoap,
+                store=StateStore(root / "state.json"),
+                config=config(root),
+            )
+            api.studio = StudioPlayoutState(live=True, session_active=True)
+            controller.sync_studio()
+            self.assertTrue(controller.studio_live)
+            self.assertEqual(liquidsoap.studio_calls, [(True, 0.25)])
+
+            api.studio_failure = True
+            with self.assertRaises(httpx.ReadTimeout):
+                controller.sync_studio()
+            self.assertFalse(controller.studio_live)
+            self.assertEqual(liquidsoap.studio_calls[-1], (False, 0.25))
+
     def test_none_claim_returns_none(self) -> None:
         self.assertIsNone(
             Claim.from_payload(

@@ -13,8 +13,9 @@ requires an exact confirmation value.
 
 - A current Linux distribution, Docker Engine, the Compose plugin, and enough
   local SSD space for the rolling playout cache.
-- Reliable outbound HTTPS, working DNS, synchronized system time, and ports 80
-  and 443 reachable from the internet.
+- Reliable outbound HTTPS, working DNS, synchronized system time, and TCP ports
+  80, 443, and 8189 plus UDP port 8189 reachable from the internet. Port 8189 is
+  the WebRTC media path for the browser microphone.
 - DNS records for the public, admin, auth, and uploads hostnames pointing to the
   server.
 - An SMTP account that can send the first MFA enrollment notification.
@@ -22,9 +23,12 @@ requires an exact confirmation value.
   the provider control panel. The public listener URL does not reveal the
   source port.
 
-Only Caddy publishes public ports. PostgreSQL, MinIO, Valkey, the API, and
-playout services stay on private Docker networks. The development Icecast port
-binds to `127.0.0.1` only.
+Caddy publishes HTTP/HTTPS. MediaMTX publishes only TCP/UDP 8189 for WebRTC ICE;
+its signaling endpoint stays behind Caddy authentication. PostgreSQL, MinIO,
+Valkey, the API, and playout services stay on private Docker networks. The
+development Icecast port binds to `127.0.0.1` only. If the host is behind NAT,
+set `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` to its public DNS name or public IP and
+forward both 8189 protocols to the Docker host.
 
 ## Secrets and configuration
 
@@ -44,6 +48,9 @@ binds to `127.0.0.1` only.
    **must** contain only hexadecimal characters; URI delimiters, whitespace,
    quotes, percent signs, and dollar signs are not accepted for those two
    values. This avoids both URI parsing and Compose interpolation ambiguity.
+   Generate `STUDIO_PUBLISH_TOKEN_SECRET` the same way. Set an unrelated random
+   `STUDIO_READER_PASSWORD`; this authenticates only Liquidsoap's private RTSP
+   connection to MediaMTX.
 5. Generate the owner password with Authelia's Argon2id password-hash command,
    then base64-encode the complete PHC digest into
    `ADMIN_PASSWORD_HASH_B64`.
@@ -121,6 +128,18 @@ Listen through an SSH tunnel or from the server itself at
 - loss and recovery of the API or object store while cached fallback audio
   remains available;
 - consistent perceived loudness and absence of clipping.
+- microphone permission over the HTTPS admin hostname;
+- automatic selection of the preferred microphone, plus clear fallback to the
+  system default when it is absent;
+- the configurable hotkey while the studio tab is focused;
+- fast music ducking under speech and a smooth return to the exact prior level;
+- music returning automatically after unplugging the mic, closing the tab,
+  stopping network access, or allowing the session lease to expire.
+
+Use headphones for announcements so the microphone does not capture the public
+player. The public player is delayed and must not be used as a live cue; use the
+Studio's Now/Next display and progress indicator. A mic level meter is provided,
+but the operator does not need to preview or approve audio before broadcast.
 
 Stop the rehearsal profile before production:
 
@@ -150,7 +169,7 @@ before the scheduled cutover:
    docker compose --profile production-stream up -d --build
    docker compose --profile production-stream ps
    docker compose logs --tail=200 liquidsoap-production \
-     playout-controller-production
+     playout-controller-production mediamtx
    ```
 
 6. Verify the unchanged public stream URL from a separate network, then verify

@@ -22,6 +22,7 @@ station_url =
   environment.get(default="https://zoomblackmagic.com", "STATION_URL")
 crossfade_seconds =
   float_of_string(environment.get(default="4", "CROSSFADE_SECONDS"))
+studio_mic_url = environment.get("STUDIO_MIC_URL")
 
 now_queue = request.queue(id="now_queue", prefetch=1)
 next_queue = request.queue(id="next_queue", prefetch=2)
@@ -58,6 +59,94 @@ radio =
 # (the fallback chain always ends in blank(), so it never actually runs dry).
 # mksafe() restores the infallible type so output.icecast(fallible=false) typechecks.
 radio = mksafe(radio)
+
+# The browser publishes an always-armed microphone to MediaMTX over WebRTC.
+# The controller changes these gains only after an authenticated Studio toggle.
+# If the WebRTC/RTSP source disappears, music immediately returns to full volume.
+studio_music_gain = ref(1.0)
+studio_mic_gain = ref(0.0)
+
+studio_mic =
+  input.ffmpeg(
+    id="studio_mic_input",
+    max_buffer=0.5,
+    poll_delay=0.5,
+    self_sync=false,
+    string_args=[("rtsp_transport", "tcp")],
+    studio_mic_url
+  )
+studio_mic = stereo(id="studio_mic_stereo", studio_mic)
+studio_mic = filter.rc(id="studio_mic_highpass", mode="high", frequency=80., studio_mic)
+studio_mic =
+  gate(
+    id="studio_mic_gate",
+    attack=8.,
+    hold=220.,
+    range=-60.,
+    release=300.,
+    threshold=-46.,
+    studio_mic
+  )
+studio_mic =
+  normalize(
+    id="studio_mic_voice_level",
+    target=-18.,
+    gain_min=-6.,
+    gain_max=6.,
+    up=0.5,
+    down=0.08,
+    threshold=-45.,
+    track_sensitive=false,
+    studio_mic
+  )
+studio_mic = amplify(id="studio_mic_gain", override=null, studio_mic_gain, studio_mic)
+
+def effective_music_gain()
+  if studio_mic_gain() > 0. and source.is_ready(studio_mic) then
+    studio_music_gain()
+  else
+    1.0
+  end
+end
+
+def set_studio_music_gain(value)
+  gain = float_of_string(value)
+  if gain >= 0. and gain <= 1. then
+    studio_music_gain.set(gain)
+    "OK"
+  else
+    "ERROR: studio music gain must be between 0 and 1"
+  end
+end
+
+def set_studio_mic_gain(value)
+  gain = float_of_string(value)
+  if gain >= 0. and gain <= 1. then
+    studio_mic_gain.set(gain)
+    "OK"
+  else
+    "ERROR: studio microphone gain must be between 0 and 1"
+  end
+end
+
+server.register(
+  namespace="studio",
+  description="Set the browser Studio music-bed gain",
+  usage="<gain 0..1>",
+  "music_gain",
+  set_studio_music_gain
+)
+server.register(
+  namespace="studio",
+  description="Set the browser Studio microphone gain",
+  usage="<gain 0..1>",
+  "mic_gain",
+  set_studio_mic_gain
+)
+
+music_bed = amplify(id="studio_music_bed", override=null, effective_music_gain, radio)
+radio = add(id="studio_mix", normalize=false, [music_bed, studio_mic])
+radio = clip(id="studio_output_safety", radio)
 
 output_transport =
   if output_protocol == "https" then

@@ -37,7 +37,7 @@
 		-Server
 		Cache-Control "no-store"
 		Pragma "no-cache"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
 		Referrer-Policy "no-referrer"
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
@@ -109,6 +109,13 @@
 
 		@internal_api path /api/internal/*
 		respond @internal_api 404
+
+		handle_path /studio-webrtc/* {
+			reverse_proxy mediamtx:8889 {
+				header_up Authorization "Bearer {http.request.header.X-Studio-Publish-Token}"
+				header_up -X-Studio-Publish-Token
+			}
+		}
 
 		@admin_public_api path /api/public/*
 		handle @admin_public_api {

@@ -14,6 +14,7 @@ from app.schemas import (
     PlayoutClaimRequest,
     PlayoutClaimResponse,
     PlayoutHeartbeatRequest,
+    StudioPlayoutState,
 )
 from app.security import require_playout_token
 from app.services.playout import (
@@ -26,12 +27,31 @@ from app.services.playout import (
     start_playback,
     update_heartbeat,
 )
+from app.services.studio import read_studio_snapshot
 
 router = APIRouter(
     prefix="/internal/playout",
     tags=["internal-playout"],
     dependencies=[Depends(require_playout_token)],
 )
+
+
+@router.get("/studio-state", response_model=StudioPlayoutState)
+async def studio_state(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> StudioPlayoutState:
+    async with session.begin():
+        snapshot = await read_studio_snapshot(
+            session,
+            request.app.state.settings,
+            expire_stale=True,
+        )
+        return StudioPlayoutState(
+            live=snapshot.live,
+            session_active=snapshot.session_active,
+            heartbeat_at=snapshot.heartbeat_at,
+        )
 
 
 @router.post(

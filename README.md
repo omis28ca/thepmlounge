@@ -10,6 +10,9 @@ Liquidsoap playout layer that feeds the existing Radioca.st stream.
 - The public player keeps the existing Radioca.st MP3 stream address.
 - The private console gives the owner two library actions: Add to loop and Play
   now. The active loop supports drag ordering and removal.
+- The browser Live Studio keeps the microphone control, current song, next song,
+  library, and loop in one protected screen. A single toggle or configurable
+  hotkey ducks the music under live announcements.
 - Valid MP3s become playable after automatic loudness analysis even when artist
   and title recognition is uncertain.
 - Originals remain private in S3-compatible MinIO storage.
@@ -17,6 +20,8 @@ Liquidsoap playout layer that feeds the existing Radioca.st stream.
 - Liquidsoap is the only component that receives production source credentials.
 - Production authentication is enforced at the reverse-proxy boundary with one
   owner account and mandatory MFA.
+- The preferred microphone and hotkey are remembered for the owner, with a safe
+  system-default fallback if that microphone is disconnected.
 
 ## Local web preview
 

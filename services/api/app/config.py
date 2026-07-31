@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     public_stream_url: str = "https://zoombla1-gecko.radioca.st/stream"
     heartbeat_stale_seconds: int = Field(default=45, ge=10, le=300)
 
+    studio_publish_token_secret: SecretStr = SecretStr(
+        "development-studio-publish-secret"
+    )
+    studio_reader_user: str = "studio-reader"
+    studio_reader_password: SecretStr = SecretStr("development-studio-reader-secret")
+    studio_publish_token_ttl_seconds: int = Field(default=3600, ge=60, le=86_400)
+    studio_session_timeout_seconds: int = Field(default=12, ge=6, le=60)
+
     loudness_target_lufs: float = Field(default=-14.0, ge=-24.0, le=-8.0)
     true_peak_target_dbfs: float = Field(default=-1.0, ge=-6.0, le=-0.1)
     recognition_accept_confidence: float = Field(default=0.72, ge=0.5, le=1.0)
@@ -99,6 +107,10 @@ class Settings(BaseSettings):
                 raise ValueError("REQUIRED_ADMIN_GROUP cannot be empty")
             if not self.allowed_admin_origin:
                 raise ValueError("ALLOWED_ADMIN_ORIGIN is required in staging/production")
+            if len(self.studio_publish_token_secret.get_secret_value()) < 32:
+                raise ValueError("STUDIO_PUBLISH_TOKEN_SECRET must contain at least 32 characters")
+            if len(self.studio_reader_password.get_secret_value()) < 32:
+                raise ValueError("STUDIO_READER_PASSWORD must contain at least 32 characters")
         if self.allowed_admin_origin and (
             not self.allowed_admin_origin.startswith(("https://", "http://localhost:"))
             or self.allowed_admin_origin.endswith("/")

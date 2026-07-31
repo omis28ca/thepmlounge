@@ -13,6 +13,7 @@ installation has been changed from this workspace.
 - an owner username, display name and email
 - one newly generated owner password hash
 - random database, MinIO, session, OIDC and playout secrets
+- unrelated Live Studio publisher-token and internal MediaMTX reader secrets
 - optional AcoustID and AudD credentials
 - backup destinations for PostgreSQL, MinIO and authentication material
 
@@ -34,8 +35,9 @@ Never copy secrets into the repository.
 6. Scale ingestion workers for the main library import and monitor disk,
    object storage, CPU and failed jobs.
 7. Start the `development-stream` profile and listen to the local Icecast
-   mount. Test looping, restart recovery, Play now, normalization and
-   the rolling cache.
+   mount. Test looping, restart recovery, Play now, normalization, the rolling
+   cache, and one browser-microphone announcement. Confirm the preferred mic,
+   hotkey, level meter, ducking, restoration, and unplug/closed-tab fail-safe.
 8. Back up PostgreSQL, MinIO and authentication state, then perform a restore
    rehearsal.
 9. Schedule a short cutover window. Stop SAM's source connection first.

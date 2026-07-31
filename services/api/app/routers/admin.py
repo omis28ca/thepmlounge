@@ -31,6 +31,12 @@ from app.schemas import (
     PlaylistView,
     QueueCreateRequest,
     QueueEntryView,
+    StudioConfigUpdate,
+    StudioConfigView,
+    StudioMicLiveRequest,
+    StudioMicLiveView,
+    StudioSessionHeartbeat,
+    StudioSessionView,
     TrackApprovalRequest,
     TrackDetail,
     TrackPage,
@@ -51,6 +57,17 @@ from app.services.playlist import (
     reorder,
 )
 from app.services.playout import cancel_queue_entry, enqueue, queue_view
+from app.services.studio import (
+    StudioSessionError,
+    close_studio_session,
+    create_publish_token,
+    get_studio_state,
+    heartbeat_studio_session,
+    read_studio_snapshot,
+    set_studio_mic_live,
+    start_studio_session,
+    update_studio_config,
+)
 from app.services.uploads import abort_upload, complete_upload, initiate_upload
 
 router = APIRouter(
@@ -63,6 +80,173 @@ router = APIRouter(
 @router.get("/me")
 async def me(identity: AdminIdentity = Depends(require_admin)) -> dict[str, str]:
     return {"subject": identity.subject, "auth_source": identity.source}
+
+
+@router.get("/studio/config", response_model=StudioConfigView)
+async def read_studio_config(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> StudioConfigView:
+    async with session.begin():
+        state = await get_studio_state(session)
+        snapshot = await read_studio_snapshot(session, request.app.state.settings)
+        return StudioConfigView(
+            preferred_mic_device_id=state.preferred_mic_device_id,
+            preferred_mic_label=state.preferred_mic_label,
+            mic_hotkey=state.mic_hotkey,
+            mic_live=snapshot.live,
+            session_active=snapshot.session_active,
+        )
+
+
+@router.put("/studio/config", response_model=StudioConfigView)
+async def save_studio_config(
+    body: StudioConfigUpdate,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> StudioConfigView:
+    async with session.begin():
+        try:
+            state = await update_studio_config(
+                session,
+                preferred_mic_device_id=body.preferred_mic_device_id,
+                preferred_mic_label=body.preferred_mic_label,
+                mic_hotkey=body.mic_hotkey,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        snapshot = await read_studio_snapshot(session, request.app.state.settings)
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="studio.config.update",
+            resource_type="studio",
+            resource_id="main",
+            detail={
+                "preferred_microphone": state.preferred_mic_label,
+                "mic_hotkey": state.mic_hotkey,
+            },
+        )
+        return StudioConfigView(
+            preferred_mic_device_id=state.preferred_mic_device_id,
+            preferred_mic_label=state.preferred_mic_label,
+            mic_hotkey=state.mic_hotkey,
+            mic_live=snapshot.live,
+            session_active=snapshot.session_active,
+        )
+
+
+@router.post("/studio/session", response_model=StudioSessionView, status_code=201)
+async def create_studio_session(
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> StudioSessionView:
+    async with session.begin():
+        _, session_id = await start_studio_session(session, subject=identity.subject)
+        token, expires_at = create_publish_token(
+            request.app.state.settings,
+            session_id=session_id,
+            subject=identity.subject,
+        )
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="studio.session.start",
+            resource_type="studio_session",
+            resource_id=str(session_id),
+        )
+        return StudioSessionView(
+            session_id=session_id,
+            publish_token=token,
+            whip_url="/studio-webrtc/studio-mic/whip",
+            expires_at=expires_at,
+        )
+
+
+@router.post(
+    "/studio/session/heartbeat",
+    status_code=204,
+    response_class=Response,
+    response_model=None,
+)
+async def studio_session_heartbeat(
+    body: StudioSessionHeartbeat,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    async with session.begin():
+        try:
+            await heartbeat_studio_session(
+                session,
+                session_id=body.session_id,
+                subject=identity.subject,
+            )
+        except StudioSessionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.put("/studio/mic-live", response_model=StudioMicLiveView)
+async def change_studio_mic_live(
+    body: StudioMicLiveRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> StudioMicLiveView:
+    async with session.begin():
+        try:
+            state = await set_studio_mic_live(
+                session,
+                request.app.state.settings,
+                session_id=body.session_id,
+                subject=identity.subject,
+                live=body.live,
+            )
+        except StudioSessionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="studio.mic.live" if state.mic_live else "studio.mic.ready",
+            resource_type="studio_session",
+            resource_id=str(body.session_id),
+        )
+        return StudioMicLiveView(live=state.mic_live)
+
+
+@router.delete(
+    "/studio/session/{session_id}",
+    status_code=204,
+    response_class=Response,
+    response_model=None,
+)
+async def delete_studio_session(
+    session_id: uuid.UUID,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    async with session.begin():
+        try:
+            await close_studio_session(
+                session,
+                session_id=session_id,
+                subject=identity.subject,
+            )
+        except StudioSessionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="studio.session.close",
+            resource_type="studio_session",
+            resource_id=str(session_id),
+        )
 
 
 @router.get("/tracks", response_model=TrackPage)

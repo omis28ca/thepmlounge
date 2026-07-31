@@ -16,6 +16,7 @@ flowchart LR
     Caddy --> Web[Public site and studio UI]
     Caddy --> Auth[Authelia OIDC + MFA]
     Caddy --> API[FastAPI control plane]
+    Web -->|WebRTC microphone| MediaMTX[MediaMTX gateway]
     Caddy --> MinIO[(Private MinIO)]
     API --> Postgres[(PostgreSQL)]
     API --> MinIO
@@ -25,6 +26,7 @@ flowchart LR
     Controller[Playout controller] --> API
     Controller --> MinIO
     Controller --> Liquidsoap[Liquidsoap]
+    MediaMTX -->|Private RTSP| Liquidsoap
     Liquidsoap --> Radiocast[Radioca.st /stream]
     Listener --> Radiocast
 ```
@@ -54,6 +56,22 @@ The private studio supports:
   transitions, including immediate Play Now preemption;
 - removal from rotation without deleting the original;
 - an audit trail for administrative mutations.
+
+The Live Studio bar remains visible above those controls. The owner chooses a
+preferred browser microphone once, and the server remembers its device ID and
+label. When that device is available it is selected automatically; otherwise
+the browser clearly falls back to its system default. The owner can toggle the
+microphone with the large on-screen control or a configurable keyboard shortcut.
+The shortcut works while the protected studio tab has focus, avoiding unsafe
+system-wide hooks or extra desktop software.
+
+The browser publishes only the microphone to MediaMTX over WebRTC. Liquidsoap
+receives it on the private Docker network and performs the actual station mix:
+music ramps down quickly, the voice is gated and normalized, and music restores
+more gently when the microphone ends. This happens before the MP3 stream is sent
+to Radioca.st, so every listener hears the same mix. The public player remains
+delayed by its normal encoder, relay, and player buffering; the studio's track
+state, not the public player, is the operator timing reference.
 
 ## Ingestion lifecycle
 
@@ -93,9 +111,15 @@ The production profile requires both an explicit profile and
 `PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_RADIOCAST`; a shared file lock prevents
 the development and production outputs from running together.
 
+The controller also polls the server-authoritative studio lease. A lost browser,
+closed tab, ended media track, failed heartbeat, unavailable WebRTC source, or
+expired session always restores music to full level. Mic ON/OFF and preference
+changes are written to the audit trail.
+
 ## Security boundaries
 
-- Caddy is the only service with public ports.
+- Caddy owns HTTP/HTTPS. MediaMTX exposes only its WebRTC ICE transport port;
+  signaling remains behind the authenticated Caddy route.
 - Public, admin, authentication and upload traffic use separate hostnames.
 - Authelia owns the one password identity and enforces WebAuthn or TOTP as the
   second factor.
@@ -110,6 +134,9 @@ the development and production outputs from running together.
   expiring; the MinIO console is not exposed.
 - Liquidsoap's unauthenticated command server is Unix-socket-only and shared
   only with the controller.
+- WebRTC publishing requires a short-lived, session-bound HMAC token. MediaMTX
+  validates that token through the private API before accepting a publisher;
+  its RTSP reader uses separate static credentials known only inside the stack.
 
 ## Persistence and backup unit
 

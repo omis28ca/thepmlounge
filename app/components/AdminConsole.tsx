@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import { StudioMicBar } from "./StudioMicBar";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 const SHOW_DEMO_DATA = process.env.NODE_ENV === "development";
@@ -728,6 +729,13 @@ export function AdminConsole() {
   };
 
   const currentTrack = nowPlaying.track;
+  const currentLoopIndex = currentTrack
+    ? tracks.findIndex((track) => track.id === currentTrack.id)
+    : -1;
+  const nextTrack =
+    tracks.length > 0
+      ? tracks[(currentLoopIndex >= 0 ? currentLoopIndex + 1 : 0) % tracks.length]
+      : null;
   const progress =
     currentTrack && nowPlaying.durationSeconds > 0
       ? Math.min(100, (nowPlaying.elapsedSeconds / nowPlaying.durationSeconds) * 100)
@@ -787,6 +795,11 @@ export function AdminConsole() {
         </aside>
 
         <div className="admin-workspace">
+          <StudioMicBar
+            nowTitle={currentTrack?.title ?? "Waiting for playout"}
+            nowArtist={currentTrack?.artist ?? "Zoom Black Magic"}
+            nextTitle={nextTrack?.title ?? "Loop continues automatically"}
+          />
           <section className="console-intro">
             <div>
               <p className="eyebrow">Continuous broadcast</p>
