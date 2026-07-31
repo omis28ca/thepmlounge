@@ -49,5 +49,10 @@ test("server-renders the private studio console shell", async () => {
   assert.match(html, /Live loop/);
   assert.match(html, /Add music/);
   assert.match(html, /Drop a batch of MP3s here/);
-  assert.match(html, /Journey/);
+  assert.match(html, /Add to loop/);
+  assert.match(html, /Play now/);
+  assert.doesNotMatch(
+    html,
+    /Journey|Priority queue|Play Next|Needs review|>Mood<|>Energy</i,
+  );
 });

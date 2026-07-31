@@ -43,6 +43,7 @@ from app.services.playlist import (
     add_track,
     append_ready_track,
     get_playlist,
+    place_track_first,
     remove_entry,
     reorder,
 )
@@ -535,6 +536,14 @@ async def _queue_create(
     session: AsyncSession,
 ) -> QueueEntryView:
     async with session.begin():
+        playlist_version = None
+        moved_to_front = False
+        if mode == QueueMode.PLAY_NOW:
+            _, playlist_version, moved_to_front = await place_track_first(
+                session,
+                track_id=body.track_id,
+                actor=identity.subject,
+            )
         entry = await enqueue(
             session,
             track_id=body.track_id,
@@ -552,6 +561,8 @@ async def _queue_create(
             detail={
                 "track_id": str(body.track_id),
                 "transition_seconds": request.app.state.settings.crossfade_seconds,
+                "playlist_version": playlist_version,
+                "moved_to_front": moved_to_front,
             },
         )
         return queue_view(entry)

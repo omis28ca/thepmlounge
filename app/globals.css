@@ -1002,7 +1002,7 @@ select:focus-visible {
 
 .live-control-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 0.8fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin-bottom: 1rem;
 }
@@ -1294,8 +1294,8 @@ select:focus-visible {
 .track-list-header,
 .track-row {
   display: grid;
-  grid-template-columns: 2rem minmax(15rem, 2.2fr) minmax(6.5rem, 0.7fr) minmax(7rem, 0.7fr) 5rem minmax(13rem, auto);
-  gap: 0.8rem;
+  grid-template-columns: 2rem minmax(15rem, 1fr) 6rem minmax(17rem, auto);
+  gap: 1rem;
   align-items: center;
 }
 
@@ -1310,8 +1310,8 @@ select:focus-visible {
 }
 
 .track-row {
-  min-height: 66px;
-  padding: 0.55rem 1.1rem;
+  min-height: 78px;
+  padding: 0.7rem 1.1rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.045);
   background: transparent;
   transition:
@@ -1377,13 +1377,13 @@ select:focus-visible {
 
 .track-identity strong {
   color: rgba(255, 255, 255, 0.87);
-  font: 600 0.82rem var(--font-serif);
+  font: 600 1rem var(--font-serif);
 }
 
 .track-identity small {
-  margin-top: 0.2rem;
-  color: rgba(245, 241, 232, 0.36);
-  font-size: 0.62rem;
+  margin-top: 0.3rem;
+  color: rgba(245, 241, 232, 0.55);
+  font-size: 0.72rem;
 }
 
 .mood-tag {
@@ -1420,30 +1420,49 @@ select:focus-visible {
 
 .energy-meter small,
 .duration-cell {
-  color: rgba(245, 241, 232, 0.35);
-  font-size: 0.62rem;
+  color: rgba(245, 241, 232, 0.62);
+  font-size: 0.78rem;
 }
 
 .track-actions {
   display: flex;
-  gap: 0.4rem;
+  gap: 0.65rem;
   justify-content: flex-end;
 }
 
 .track-actions button {
-  padding: 0.35rem 0.55rem;
+  min-height: 44px;
+  padding: 0.65rem 0.9rem;
   border: 1px solid rgba(212, 166, 74, 0.14);
-  border-radius: 3px;
+  border-radius: 5px;
   background: transparent;
   color: rgba(245, 241, 232, 0.5);
   cursor: pointer;
-  font-size: 0.59rem;
+  font-size: 0.76rem;
+  font-weight: 700;
   letter-spacing: 0.04em;
 }
 
 .track-actions button:hover {
   border-color: var(--gold-muted);
   color: var(--gold-bright);
+}
+
+.track-actions .play-now-button {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #0a0805;
+}
+
+.track-actions .play-now-button:hover {
+  border-color: var(--gold-bright);
+  background: var(--gold-bright);
+  color: #0a0805;
+}
+
+.track-actions .add-loop-button:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 .library-empty-state {
@@ -1940,11 +1959,7 @@ select:focus-visible {
 
   .track-list-header,
   .track-row {
-    grid-template-columns: 2rem minmax(13rem, 2fr) minmax(6rem, 0.7fr) 5rem minmax(9rem, auto);
-  }
-
-  .energy-meter {
-    display: none;
+    grid-template-columns: 2rem minmax(13rem, 1fr) 5rem minmax(16rem, auto);
   }
 }
 
@@ -2005,7 +2020,7 @@ select:focus-visible {
     inset: auto 0 0;
     display: grid;
     height: 64px;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
     padding: 0.45rem;
     border: 1px solid rgba(212, 166, 74, 0.18);
     background: rgba(8, 7, 6, 0.97);
@@ -2034,22 +2049,33 @@ select:focus-visible {
     padding: 2rem 1rem 6rem;
   }
 
-  .live-control-grid,
-  .journey-builder {
+  .live-control-grid {
     grid-template-columns: 1fr;
   }
 
-  .track-list {
-    overflow-x: auto;
+  .track-list-header {
+    display: none;
   }
 
-  .track-list-header,
   .track-row {
-    min-width: 52rem;
+    min-width: 0;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: 0.65rem 0.8rem;
+    align-items: center;
   }
 
-  .journey-builder {
-    padding: 2rem 1.3rem;
+  .track-row .duration-cell {
+    grid-column: 2;
+  }
+
+  .track-row .track-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .track-actions button {
+    flex: 1;
+    max-width: 11rem;
   }
 
   .drop-zone {

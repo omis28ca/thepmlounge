@@ -116,6 +116,39 @@ async def add_track(
     return new_entry, state.playlist_version
 
 
+async def place_track_first(
+    session: AsyncSession,
+    *,
+    track_id: uuid.UUID,
+    actor: str,
+) -> tuple[PlaylistEntry, int, bool]:
+    """Ensure a playable track is the first entry in the active loop."""
+    await require_playable_track(session, track_id)
+    state = await get_station_state(session, lock=True)
+    entries = await _entries(session, lock=True)
+    existing = next((entry for entry in entries if entry.track_id == track_id), None)
+
+    if existing and entries[0].id == existing.id:
+        return existing, state.playlist_version, False
+
+    if existing:
+        ordered = [existing, *[entry for entry in entries if entry.id != existing.id]]
+    else:
+        existing = PlaylistEntry(
+            track_id=track_id,
+            position=len(entries) + 1,
+            added_by=actor,
+        )
+        session.add(existing)
+        await session.flush()
+        ordered = [existing, *entries]
+
+    await _set_positions(session, ordered)
+    state.playlist_version += 1
+    await session.flush()
+    return existing, state.playlist_version, True
+
+
 async def append_ready_track(
     session: AsyncSession,
     *,

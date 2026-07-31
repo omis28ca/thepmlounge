@@ -2,14 +2,16 @@
 
 A self-hosted radio automation system for Zoom Black Magic. The repository
 contains the public station website, private owner console, media-ingestion API,
-audio-analysis workers, persistent playlist and priority queues, and the
+audio-analysis workers, persistent playlist, and the
 Liquidsoap playout layer that feeds the existing Radioca.st stream.
 
 ## Product boundaries
 
 - The public player keeps the existing Radioca.st MP3 stream address.
-- The private console supports batch MP3 uploads, analysis, playlist ordering,
-  Play Next, Play Now, archiving, and a clearly reserved future Journey mode.
+- The private console gives the owner two library actions: Add to loop and Play
+  now. The active loop supports drag ordering and removal.
+- Valid MP3s become playable after automatic loudness analysis even when artist
+  and title recognition is uncertain.
 - Originals remain private in S3-compatible MinIO storage.
 - PostgreSQL is the source of truth for track metadata and playback state.
 - Liquidsoap is the only component that receives production source credentials.

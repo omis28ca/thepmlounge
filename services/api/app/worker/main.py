@@ -202,36 +202,28 @@ class IngestionWorker:
                     track.album = recognition.album
                     track.release_year = recognition.release_year
 
-            needs_review = bool(duplicate_id) or not confident_identity
-            track.status = TrackStatus.NEEDS_REVIEW if needs_review else TrackStatus.READY
-            job.status = IngestionStatus.NEEDS_REVIEW if needs_review else IngestionStatus.COMPLETE
+            # Metadata recognition and duplicate detection are advisory. Once
+            # the MP3 has passed media and loudness validation, it is playable.
+            # A filename-derived title keeps unidentified uploads usable.
+            if not track.title:
+                track.title = track.display_title
+            track.status = TrackStatus.READY
+            track.enabled = True
+            job.status = IngestionStatus.COMPLETE
             job.progress_percent = 100
             job.completed_at = utcnow()
             job.locked_at = None
             job.worker_id = None
-            if duplicate_id:
-                duplicate_message = f"Audio content matches track {duplicate_id}"
-                track.failure_code = "possible_duplicate"
-                track.failure_message = duplicate_message
-                job.error_code = "possible_duplicate"
-                job.error_message = duplicate_message
-            elif not confident_identity:
-                review_message = "Audio is valid but artist/title identification needs review"
-                track.failure_code = "identity_needs_review"
-                track.failure_message = review_message
-                job.error_code = "identity_needs_review"
-                job.error_message = review_message
-            else:
-                track.failure_code = None
-                track.failure_message = None
-                job.error_code = None
-                job.error_message = None
-                if self.settings.auto_add_ready_tracks:
-                    await append_ready_track(
-                        session,
-                        track=track,
-                        actor="system:ingestion",
-                    )
+            track.failure_code = None
+            track.failure_message = None
+            job.error_code = None
+            job.error_message = None
+            if self.settings.auto_add_ready_tracks:
+                await append_ready_track(
+                    session,
+                    track=track,
+                    actor="system:ingestion",
+                )
             await session.flush()
             LOGGER.info("completed ingestion job %s with status %s", job.id, job.status.value)
 

@@ -25,14 +25,16 @@ Never copy secrets into the repository.
 2. Start the base stack and complete database migrations.
 3. Sign in through the admin hostname, enroll two independent second-factor
    methods, and verify logout and recovery.
-4. Upload a small representative batch. Verify successful, duplicate, failed
-   and needs-review outcomes. Include two identical files in a concurrent batch
-   and confirm that only one enters rotation automatically.
-5. Correct review metadata and confirm ready tracks enter the loop.
+4. Upload a small representative batch, including two identical files and one
+   intentionally invalid file. Confirm every valid song appears in the library
+   without a review step and the invalid file cannot enter the loop.
+5. Confirm Add to loop appends a song, Play now moves it to the first position
+   and interrupts with a short fade, drag ordering persists, and Remove takes a
+   song out of rotation.
 6. Scale ingestion workers for the main library import and monitor disk,
    object storage, CPU and failed jobs.
 7. Start the `development-stream` profile and listen to the local Icecast
-   mount. Test looping, restart recovery, Play Next, Play Now, normalization and
+   mount. Test looping, restart recovery, Play now, normalization and
    the rolling cache.
 8. Back up PostgreSQL, MinIO and authentication state, then perform a restore
    rehearsal.
@@ -49,7 +51,6 @@ rollback; they can remain available for diagnosis and a later cutover.
 
 ## Private repository
 
-Repository initialization and the private remote are intentionally deferred.
-When the owner is ready, initialize this directory, review ignored files,
-confirm that no `.env` or generated secret is staged, create the private remote,
-and push the first reviewed commit.
+The reviewed source is maintained in the owner's private GitHub repository.
+Deployment credentials and generated secrets must remain outside version
+control.

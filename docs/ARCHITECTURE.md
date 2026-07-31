@@ -44,19 +44,16 @@ The private studio supports:
 - bounded concurrent uploads using short-lived S3 presigned URLs;
 - background codec validation, checksum and duplicate detection;
 - FFmpeg EBU-style loudness analysis and true-peak-safe track gain;
-- AcoustID and optional AudD recognition, with an explicit review state;
-- manual artist, title and album correction and approval;
+- optional AcoustID or AudD recognition that never blocks valid audio;
+- filename-derived titles when recognition is unavailable or uncertain;
 - an always-looping, versioned playlist with drag-and-drop ordering;
-- durable Play Next and Play Now requests;
+- two library actions: Add to loop and Play now;
+- Play now moves or adds the song to the top of the loop and immediately
+  interrupts with the station-wide fade;
 - one station-wide, operator-configured crossfade duration for predictable
   transitions, including immediate Play Now preemption;
-- removal from rotation without deleting the original, plus archival;
+- removal from rotation without deleting the original;
 - an audit trail for administrative mutations.
-
-Journey sequencing is deliberately a future extension point. Its interface is
-visible but disabled until mood and energy analysis produces trustworthy
-features. A future planner should create an editable playlist draft; it must
-never bypass owner review or priority commands.
 
 ## Ingestion lifecycle
 
@@ -71,11 +68,10 @@ never bypass owner review or priority commands.
    computes SHA-256 and invokes configured recognition providers.
 6. A unique fingerprint registry atomically selects one canonical track even
    when several ingestion workers finish identical files concurrently.
-   Confident, nonduplicate tracks become `ready` and are appended to the loop
-   when automatic rotation is enabled. Uncertain tracks become `needs_review`.
-7. A corrected review item can be explicitly approved and appended. A content
-   duplicate additionally requires a deliberate duplicate acknowledgement;
-   archive/restore cannot bypass that review.
+   Duplicate information is retained internally but does not block playback.
+7. Every valid analyzed track becomes `ready`. Recognition improves metadata
+   when confident; otherwise the filename becomes the title. The owner then
+   chooses Add to loop or Play now.
 
 Original files are retained. The playout layer applies the stored gain before
 the stream is encoded, avoiding repeated MP3-to-MP3 transcoding in storage.
@@ -85,8 +81,7 @@ the stream is encoded, avoiding repeated MP3-to-MP3 transcoding in storage.
 The controller claims one item at a time from PostgreSQL-backed state:
 
 1. an interrupting Play Now request;
-2. a queued Play Next request;
-3. the next enabled entry in the persistent loop.
+2. the next enabled entry in the persistent loop.
 
 It caches the private object locally, sends a trusted local path plus metadata
 to Liquidsoap over a Unix socket, and reports start/finish events and

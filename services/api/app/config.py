@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     loudness_target_lufs: float = Field(default=-14.0, ge=-24.0, le=-8.0)
     true_peak_target_dbfs: float = Field(default=-1.0, ge=-6.0, le=-0.1)
     recognition_accept_confidence: float = Field(default=0.72, ge=0.5, le=1.0)
-    auto_add_ready_tracks: bool = True
+    auto_add_ready_tracks: bool = False
     acoustid_api_key: SecretStr = SecretStr("")
     audd_api_token: SecretStr = SecretStr("")
     ffmpeg_binary: str = "ffmpeg"

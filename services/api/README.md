@@ -8,9 +8,9 @@ does not authenticate passwords itself and it does not modify uploaded MP3s.
 - Private library records and immutable MinIO/S3 object references
 - Presigned browser uploads (single PUT or multipart)
 - Asynchronous validation, checksum, FFprobe and FFmpeg loudness analysis
-- Pluggable acoustic recognition with a safe manual-review fallback
+- Optional acoustic recognition that never blocks valid audio
 - Versioned drag-and-drop playlist ordering
-- Durable `play_next` and interrupting `play_now` commands
+- Interrupting `play_now` commands that also place the song first in the loop
 - Public now-playing and stream-health projections
 - An internal playout claim/event protocol
 - Immutable administrative audit records
@@ -123,11 +123,12 @@ script refuses to run in staging or production.
 5. The worker validates object length, actual codec, duration, SHA-256,
    loudness and identity. Invalid audio cannot enter the playlist.
 
-Confidently identified, valid uploads become `ready` and are appended to the
-main loop by default (`AUTO_ADD_READY_TRACKS=true`). The append is transactional
-and idempotent and increments the playlist version. Uncertain identities remain
-`needs_review`; after correcting artist/title, the owner calls
-`POST /api/admin/tracks/{id}/approve`, which promotes and auto-appends the track.
+Every valid upload becomes `ready` after media and loudness validation. Acoustic
+recognition may improve the artist and title, but an uncertain identity uses the
+filename as the display title and never requires approval. Duplicate detection
+is retained as internal metadata and never blocks playback. Tracks stay in the
+library until the owner chooses Add to loop or Play now
+(`AUTO_ADD_READY_TRACKS=false` by default).
 
 Object keys use generated track IDs rather than untrusted filenames. Originals
 are never overwritten or transcoded. Loudness correction is stored as a
@@ -136,8 +137,7 @@ once downstream.
 
 AcoustID requires `ACOUSTID_API_KEY` plus the `fpcalc` executable. AudD is used
 when `AUDD_API_TOKEN` is present. Without credentials, or during a recognition
-outage, valid audio completes as `needs_review` rather than receiving guessed
-artist/title data.
+outage, valid audio still becomes playable with its filename-derived title.
 
 ## Operational notes
 

@@ -85,8 +85,8 @@ Then:
    recovery material offline.
 3. Sign out fully and verify that a new private-browser session cannot reach
    either the admin page or `/api/admin/*` without authentication and MFA.
-4. Upload a small MP3 batch and verify complete, duplicate, failed, and
-   needs-review results before importing the full library.
+4. Upload a small MP3 batch and verify every valid song appears without review.
+   Confirm an intentionally invalid file cannot enter the loop.
 
 For a large initial import, add worker replicas only after observing CPU, disk,
 network, MinIO, and database load:
@@ -97,8 +97,9 @@ docker compose up -d --scale ingestion-worker=3
 
 The browser uploads at bounded concurrency. Each worker validates MP3 content,
 measures loudness and true peak, fingerprints content, attempts configured
-recognition, and either appends a confident track to the loop or sends it to
-metadata review.
+recognition, and makes every valid song available in the library. Recognition
+and duplicate detection never require an operator decision. Songs enter
+rotation only when the owner chooses Add to loop or Play now.
 
 ## Safe development-stream rehearsal
 
@@ -115,8 +116,7 @@ Listen through an SSH tunnel or from the server itself at
 
 - continuous looping through multiple complete cycles;
 - drag-and-drop ordering;
-- late and early Play Next requests;
-- Play Now with a short fade;
+- Add to loop, Remove, and Play now with a short fade;
 - controller, Liquidsoap, API, and whole-host restarts;
 - loss and recovery of the API or object store while cached fallback audio
   remains available;

@@ -17,8 +17,6 @@ const LIBRARY_PAGE_SIZE = 200;
 const LOOP_RENDER_LIMIT = 300;
 const UPLOAD_COMPLETION_ATTEMPTS = 3;
 
-type TrackStatus = "ready" | "analyzing" | "review" | "disabled";
-
 type Track = {
   id: string;
   playlistEntryId?: string;
@@ -26,13 +24,7 @@ type Track = {
   artist: string;
   album?: string | null;
   durationSeconds: number;
-  energy?: number | null;
-  mood?: string | null;
-  status: TrackStatus;
   artworkUrl?: string | null;
-  failureCode?: string | null;
-  failureMessage?: string | null;
-  duplicateOf?: string | null;
 };
 
 type NowPlaying = {
@@ -44,18 +36,11 @@ type NowPlaying = {
 
 type ApiTrack = {
   id: string;
-  status: string;
-  enabled: boolean;
   original_filename?: string;
   artist: string | null;
   title: string | null;
   album?: string | null;
-  genre?: string | null;
   duration_seconds: number | null;
-  bpm?: number | null;
-  failure_code: string | null;
-  failure_message: string | null;
-  duplicate_of: string | null;
 };
 
 type ApiPlaylistTrack = {
@@ -63,8 +48,6 @@ type ApiPlaylistTrack = {
   artist: string;
   title: string;
   duration_seconds: number | null;
-  status: string;
-  enabled: boolean;
 };
 
 type ApiPlaylistView = {
@@ -74,13 +57,6 @@ type ApiPlaylistView = {
     position: number;
     track: ApiPlaylistTrack;
   }>;
-};
-
-type ApiQueueEntry = {
-  id: string;
-  mode: "play_next" | "play_now";
-  status: string;
-  track: ApiPlaylistTrack;
 };
 
 type ApiNowPlaying = {
@@ -110,9 +86,6 @@ const DEMO_TRACKS: Track[] = [
     artist: "Bill Withers",
     album: "Just As I Am",
     durationSeconds: 125,
-    energy: 34,
-    mood: "Intimate",
-    status: "ready",
   },
   {
     id: "demo-2",
@@ -120,9 +93,6 @@ const DEMO_TRACKS: Track[] = [
     artist: "Sarah Vaughan",
     album: "Vaughan and Violins",
     durationSeconds: 181,
-    energy: 22,
-    mood: "Velvet",
-    status: "ready",
   },
   {
     id: "demo-3",
@@ -130,9 +100,6 @@ const DEMO_TRACKS: Track[] = [
     artist: "Jill Scott",
     album: "Beautifully Human",
     durationSeconds: 231,
-    energy: 69,
-    mood: "Radiant",
-    status: "ready",
   },
   {
     id: "demo-4",
@@ -140,9 +107,6 @@ const DEMO_TRACKS: Track[] = [
     artist: "Wayne Shorter",
     album: "Adam's Apple",
     durationSeconds: 449,
-    energy: 58,
-    mood: "Searching",
-    status: "ready",
   },
   {
     id: "demo-5",
@@ -150,18 +114,8 @@ const DEMO_TRACKS: Track[] = [
     artist: "Anita Baker",
     album: "Rapture",
     durationSeconds: 266,
-    energy: 44,
-    mood: "Romantic",
-    status: "ready",
   },
 ];
-
-function mapStatus(status: string, enabled = true): TrackStatus {
-  if (!enabled || status === "archived" || status === "failed") return "disabled";
-  if (status === "ready") return "ready";
-  if (status === "needs_review") return "review";
-  return "analyzing";
-}
 
 function mapApiTrack(
   track: ApiTrack | ApiPlaylistTrack,
@@ -178,21 +132,6 @@ function mapApiTrack(
     artist: track.artist || "Unknown artist",
     album: "album" in track ? track.album : null,
     durationSeconds: track.duration_seconds ?? 0,
-    status: mapStatus(track.status, track.enabled),
-    failureCode: "failure_code" in track ? track.failure_code : null,
-    failureMessage: "failure_message" in track ? track.failure_message : null,
-    duplicateOf: "duplicate_of" in track ? track.duplicate_of : null,
-    mood:
-      track.status === "needs_review"
-        ? "failure_code" in track &&
-          track.failure_code === "possible_duplicate"
-          ? "Possible duplicate"
-          : "Needs review"
-        : track.status === "ready"
-          ? "Ready"
-          : track.status === "failed"
-            ? "Failed"
-            : "Analyzing",
   };
 }
 
@@ -254,27 +193,17 @@ export function AdminConsole() {
     durationSeconds: 0,
     online: false,
   });
-  const [priorityQueue, setPriorityQueue] = useState<Track[]>([]);
   const [search, setSearch] = useState("");
-  const [activeView, setActiveView] = useState<"loop" | "library" | "journey">(
-    "loop",
-  );
+  const [activeView, setActiveView] = useState<"loop" | "library">("loop");
   const [draggedTrackId, setDraggedTrackId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [apiConnected, setApiConnected] = useState(false);
-  const [editingTrack, setEditingTrack] = useState<Track | null>(null);
-  const [duplicateAcknowledged, setDuplicateAcknowledged] = useState(false);
   const [showEntireLoop, setShowEntireLoop] = useState(false);
-  const [editFields, setEditFields] = useState({
-    title: "",
-    artist: "",
-    album: "",
-  });
-  const [savingEdit, setSavingEdit] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const libraryQueryRef = useRef({ query: "", offset: 0 });
+  const reportedFailedTrackIds = useRef(new Set<string>());
 
   useEffect(() => {
     libraryQueryRef.current = { query: search, offset: libraryOffset };
@@ -285,21 +214,25 @@ export function AdminConsole() {
       const libraryParams = new URLSearchParams({
         limit: String(LIBRARY_PAGE_SIZE),
         offset: String(libraryQueryRef.current.offset),
+        status: "ready",
       });
       if (libraryQueryRef.current.query.trim()) {
         libraryParams.set("q", libraryQueryRef.current.query.trim());
       }
-      const [playlistResponse, statusResponse, queueResponse, libraryResponse] =
+      const [playlistResponse, statusResponse, libraryResponse, failedResponse] =
         await Promise.all([
           apiRequest("/admin/playlist"),
           apiRequest("/public/now-playing"),
-          apiRequest("/admin/queue"),
           apiRequest(`/admin/tracks?${libraryParams.toString()}`),
+          apiRequest("/admin/tracks?status=failed&limit=20"),
         ]);
       const playlistData = (await playlistResponse.json()) as ApiPlaylistView;
       const statusData = (await statusResponse.json()) as ApiNowPlaying;
-      const queueData = (await queueResponse.json()) as ApiQueueEntry[];
       const libraryData = (await libraryResponse.json()) as {
+        items: ApiTrack[];
+        total: number;
+      };
+      const failedData = (await failedResponse.json()) as {
         items: ApiTrack[];
         total: number;
       };
@@ -317,7 +250,6 @@ export function AdminConsole() {
             ...(knownCurrent ?? {
               id: statusData.track.id,
               durationSeconds: 0,
-              status: "ready" as TrackStatus,
             }),
             title: statusData.track.title,
             artist: statusData.track.artist,
@@ -335,14 +267,33 @@ export function AdminConsole() {
         durationSeconds: currentTrack?.durationSeconds ?? 0,
         online: statusData.stream_online,
       });
-      setPriorityQueue(
-        queueData.map((entry) => mapApiTrack(entry.track)),
-      );
       setApiConnected(true);
+      const newlyFailed = failedData.items.filter(
+        (track) => !reportedFailedTrackIds.current.has(track.id),
+      );
+      failedData.items.forEach((track) =>
+        reportedFailedTrackIds.current.add(track.id),
+      );
+      if (newlyFailed.length > 0) {
+        const names = newlyFailed
+          .slice(0, 2)
+          .map((track) => mapApiTrack(track).title)
+          .join(", ");
+        const remaining = Math.max(0, newlyFailed.length - 2);
+        setNotice(
+          `Could not use ${names}${remaining > 0 ? ` and ${remaining} more` : ""}.`,
+        );
+        window.setTimeout(() => setNotice(null), 6000);
+      }
     } catch {
       setApiConnected(false);
       if (SHOW_DEMO_DATA) {
-        setTracks(DEMO_TRACKS);
+        setTracks(
+          DEMO_TRACKS.map((track) => ({
+            ...track,
+            playlistEntryId: `preview-${track.id}`,
+          })),
+        );
         setLibraryTracks(DEMO_TRACKS);
         setLibraryTotal(DEMO_TRACKS.length);
         setPlaylistVersion(1);
@@ -352,7 +303,6 @@ export function AdminConsole() {
           durationSeconds: DEMO_TRACKS[0].durationSeconds,
           online: true,
         });
-        setPriorityQueue([DEMO_TRACKS[1]]);
       }
     }
   }, []);
@@ -361,6 +311,7 @@ export function AdminConsole() {
     const params = new URLSearchParams({
       limit: String(LIBRARY_PAGE_SIZE),
       offset: String(offset),
+      status: "ready",
     });
     if (query.trim()) params.set("q", query.trim());
     const response = await apiRequest(`/admin/tracks?${params.toString()}`);
@@ -436,44 +387,36 @@ export function AdminConsole() {
     window.setTimeout(() => setNotice(null), 3200);
   };
 
-  const queueTrack = async (track: Track, mode: "next" | "now") => {
-    if (track.status !== "ready") {
-      announce("This track must finish analysis before it can play.");
-      return;
-    }
-    if (mode === "next") {
-      setPriorityQueue((current) => [
-        ...current.filter((queued) => queued.id !== track.id),
-        track,
+  const playNow = async (track: Track) => {
+    if (!apiConnected) {
+      const loopTrack = {
+        ...track,
+        playlistEntryId: track.playlistEntryId ?? `preview-${track.id}`,
+      };
+      setTracks((current) => [
+        loopTrack,
+        ...current.filter((item) => item.id !== track.id),
       ]);
-    } else {
       setNowPlaying({
-        track,
+        track: loopTrack,
         elapsedSeconds: 0,
         durationSeconds: track.durationSeconds,
         online: true,
       });
+      announce(`Playing ${track.title} now.`);
+      return;
     }
-    announce(
-      mode === "next"
-        ? `${track.title} is queued next.`
-        : `Fading into ${track.title}.`,
-    );
-    if (!apiConnected) return;
     try {
-      await apiRequest(
-        mode === "next"
-          ? "/admin/queue/play-next"
-          : "/admin/queue/play-now",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            track_id: track.id,
-          }),
-        },
-      );
+      await apiRequest("/admin/queue/play-now", {
+        method: "POST",
+        body: JSON.stringify({
+          track_id: track.id,
+        }),
+      });
+      announce(`Playing ${track.title} now.`);
+      await loadConsole();
     } catch {
-      announce("The command could not reach the playout service.");
+      announce("This song could not start. Please try again.");
       await loadConsole();
     }
   };
@@ -521,12 +464,14 @@ export function AdminConsole() {
       announce(`${track.title} is already in the loop.`);
       return;
     }
-    if (track.status !== "ready") {
-      announce("This track must finish analysis before it can enter the loop.");
-      return;
-    }
     if (!apiConnected) {
-      setTracks((current) => [...current, track]);
+      setTracks((current) => [
+        ...current,
+        {
+          ...track,
+          playlistEntryId: track.playlistEntryId ?? `preview-${track.id}`,
+        },
+      ]);
       announce(`${track.title} was added to the loop preview.`);
       return;
     }
@@ -557,105 +502,6 @@ export function AdminConsole() {
       await loadConsole();
     } catch {
       announce("The track could not be removed from the loop.");
-    }
-  };
-
-  const archiveTrack = async (track: Track) => {
-    if (!apiConnected) {
-      setLibraryTracks((current) =>
-        current.filter((item) => item.id !== track.id),
-      );
-      setTracks((current) => current.filter((item) => item.id !== track.id));
-      announce(`${track.title} was archived in the preview.`);
-      return;
-    }
-    try {
-      await apiRequest(`/admin/tracks/${track.id}`, { method: "DELETE" });
-      announce(`${track.title} was archived and removed from rotation.`);
-      await loadConsole();
-    } catch {
-      announce("The track could not be archived.");
-    }
-  };
-
-  const openTrackEditor = (track: Track) => {
-    setEditingTrack(track);
-    setDuplicateAcknowledged(false);
-    setEditFields({
-      title: track.title === "Untitled track" ? "" : track.title,
-      artist: track.artist === "Unknown artist" ? "" : track.artist,
-      album: track.album ?? "",
-    });
-  };
-
-  const saveTrackMetadata = async () => {
-    if (!editingTrack || !editFields.title.trim() || !editFields.artist.trim()) {
-      announce("Artist and title are required before a track can be approved.");
-      return;
-    }
-    const isPossibleDuplicate =
-      editingTrack.status === "review" &&
-      editingTrack.failureCode === "possible_duplicate";
-    if (isPossibleDuplicate && !editingTrack.duplicateOf) {
-      announce(
-        "The canonical duplicate ID is missing. Refresh before approving this track.",
-      );
-      return;
-    }
-    if (isPossibleDuplicate && !duplicateAcknowledged) {
-      announce("Confirm the possible duplicate before approving this track.");
-      return;
-    }
-    setSavingEdit(true);
-    if (!apiConnected) {
-      const updated = {
-        ...editingTrack,
-        title: editFields.title.trim(),
-        artist: editFields.artist.trim(),
-        album: editFields.album.trim() || null,
-        status: "ready" as TrackStatus,
-        mood: "Ready",
-      };
-      setLibraryTracks((current) =>
-        current.map((track) => (track.id === updated.id ? updated : track)),
-      );
-      setTracks((current) =>
-        current.map((track) => (track.id === updated.id ? updated : track)),
-      );
-      setEditingTrack(null);
-      setSavingEdit(false);
-      announce(`${updated.title} was approved in the preview.`);
-      return;
-    }
-    try {
-      await apiRequest(`/admin/tracks/${editingTrack.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          title: editFields.title.trim(),
-          artist: editFields.artist.trim(),
-          album: editFields.album.trim() || null,
-        }),
-      });
-      if (editingTrack.status === "review") {
-        await apiRequest(`/admin/tracks/${editingTrack.id}/approve`, {
-          method: "POST",
-          body: JSON.stringify({
-            acknowledge_duplicate:
-              isPossibleDuplicate && duplicateAcknowledged,
-          }),
-        });
-      }
-      setEditingTrack(null);
-      announce(
-        editingTrack.status === "review"
-          ? "Metadata saved and track approved for rotation."
-          : "Track metadata saved.",
-      );
-      await loadConsole();
-    } catch {
-      announce("The metadata could not be saved.");
-    } finally {
-      setSavingEdit(false);
     }
   };
 
@@ -783,7 +629,7 @@ export function AdminConsole() {
         setUploading(false);
         setUploadProgress("");
         announce(
-          `${selectedFiles.length} file${selectedFiles.length === 1 ? "" : "s"} staged for analysis.`,
+          `${selectedFiles.length} song${selectedFiles.length === 1 ? "" : "s"} added. They will appear in the library shortly.`,
         );
       }, 700);
       return;
@@ -820,13 +666,13 @@ export function AdminConsole() {
       );
       if (unconfirmedFiles.length > 0) {
         announce(
-          `${succeeded} uploaded; ${unconfirmedFiles.length} left intact with status unconfirmed. Refresh the library before retrying.${failedFiles.length ? ` ${failedFiles.length} failed before finalization.` : ""}`,
+          `${succeeded} uploaded. ${unconfirmedFiles.length} could not be confirmed; wait and refresh before trying those again.${failedFiles.length ? ` ${failedFiles.length} could not be used.` : ""}`,
         );
       } else {
         announce(
           failedFiles.length
-            ? `${succeeded} uploaded; ${failedFiles.length} failed before finalization and can be selected again.`
-            : `${succeeded} uploads entered the analysis queue.`,
+            ? `${succeeded} uploaded; ${failedFiles.length} could not be used and can be selected again.`
+            : `${succeeded} song${succeeded === 1 ? "" : "s"} uploaded. They will appear in the library shortly.`,
         );
       }
       await loadConsole();
@@ -894,14 +740,6 @@ export function AdminConsole() {
           >
             <span aria-hidden="true">♫</span>
             Library
-          </button>
-          <button
-            className={activeView === "journey" ? "active" : ""}
-            onClick={() => setActiveView("journey")}
-            type="button"
-          >
-            <span aria-hidden="true">✦</span>
-            Journey
           </button>
           <div className="sidebar-spacer" />
           <a href="#imports">
@@ -971,73 +809,35 @@ export function AdminConsole() {
                 </div>
               </div>
             </article>
-
-            <article className="up-next-card">
-              <div className="card-heading">
-                <span>Priority queue</span>
-                <small>{priorityQueue.length} waiting</small>
-              </div>
-              {priorityQueue.length > 0 ? (
-                <div className="priority-track">
-                  <span className="track-number">01</span>
-                  <div>
-                    <strong>{priorityQueue[0].title}</strong>
-                    <p>{priorityQueue[0].artist}</p>
-                  </div>
-                  <span>{formatDuration(priorityQueue[0].durationSeconds)}</span>
-                </div>
-              ) : (
-                <p className="empty-message">
-                  The loop will continue unless you queue a request.
-                </p>
-              )}
-              <div className="queue-note">
-                <span aria-hidden="true">↳</span>
-                Play Next finishes the current song. Play Now uses a short fade.
-              </div>
-            </article>
           </section>
 
-          <section
-            className={`workspace-panel ${activeView === "journey" ? "journey-panel" : ""}`}
-          >
+          <section className="workspace-panel">
             <div className="panel-heading">
               <div>
                 <p className="eyebrow">
-                  {activeView === "library"
-                    ? "Music library"
-                    : activeView === "journey"
-                      ? "AI-assisted sequencing"
-                      : "Main loop"}
+                  {activeView === "library" ? "Music library" : "Main loop"}
                 </p>
                 <h2>
                   {activeView === "library"
-                    ? `${libraryTotal.toLocaleString()} library tracks`
-                    : activeView === "journey"
-                      ? "Shape an emotional journey"
-                      : "Playing in this order"}
+                    ? `${libraryTotal.toLocaleString()} songs`
+                    : "Playing in this order"}
                 </h2>
               </div>
-              {activeView !== "journey" && (
-                <label className="track-search">
-                  <span aria-hidden="true">⌕</span>
-                  <input
-                    value={search}
-                    onChange={(event) => {
-                      setSearch(event.target.value);
-                      if (activeView === "library") setLibraryOffset(0);
-                    }}
-                    placeholder="Search title, artist, album"
-                    aria-label="Search tracks"
-                  />
-                </label>
-              )}
+              <label className="track-search">
+                <span aria-hidden="true">⌕</span>
+                <input
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    if (activeView === "library") setLibraryOffset(0);
+                  }}
+                  placeholder="Search songs"
+                  aria-label="Search songs"
+                />
+              </label>
             </div>
 
-            {activeView === "journey" ? (
-              <JourneyPanel />
-            ) : (
-              <>
+            <>
                 {activeView === "loop" &&
                   (loopSearchActive || tracks.length > LOOP_RENDER_LIMIT) && (
                     <div className="loop-render-guard" role="status">
@@ -1078,9 +878,7 @@ export function AdminConsole() {
                 <div className="track-list">
                   <div className="track-list-header" aria-hidden="true">
                     <span />
-                    <span>Track</span>
-                    <span>Mood</span>
-                    <span>Energy</span>
+                    <span>Song</span>
                     <span>Duration</span>
                     <span>Actions</span>
                   </div>
@@ -1095,21 +893,23 @@ export function AdminConsole() {
                       onDragOver={(event) => event.preventDefault()}
                       onDrop={(event) => handleDrop(event, track.id)}
                     >
-                      <button
-                        className="drag-handle"
-                        type="button"
-                        aria-label={`Reorder ${track.title}`}
-                        title={
-                          activeView !== "loop"
-                            ? "Reorder from the main loop view"
-                            : loopReorderEnabled
-                            ? "Drag to reorder"
-                            : "Load and display the complete loop to reorder"
-                        }
-                        disabled={!loopReorderEnabled}
-                      >
-                        ⠿
-                      </button>
+                      {activeView === "loop" ? (
+                        <button
+                          className="drag-handle"
+                          type="button"
+                          aria-label={`Reorder ${track.title}`}
+                          title={
+                            loopReorderEnabled
+                              ? "Drag to reorder"
+                              : "Load and display the complete loop to reorder"
+                          }
+                          disabled={!loopReorderEnabled}
+                        >
+                          ⠿
+                        </button>
+                      ) : (
+                        <span aria-hidden="true" />
+                      )}
                       <div className="track-identity">
                         <span className="mini-art" aria-hidden="true">
                           {String(
@@ -1126,11 +926,6 @@ export function AdminConsole() {
                           </small>
                         </span>
                       </div>
-                      <span className="mood-tag">{track.mood ?? "Unrated"}</span>
-                      <span className="energy-meter">
-                        <i style={{ width: `${track.energy ?? 0}%` }} />
-                        <small>{track.energy ?? "—"}</small>
-                      </span>
                       <span className="duration-cell">
                         {formatDuration(track.durationSeconds)}
                       </span>
@@ -1138,49 +933,36 @@ export function AdminConsole() {
                         {activeView === "library" ? (
                           <>
                             <button
+                              className="add-loop-button"
                               type="button"
                               onClick={() => void addToLoop(track)}
                               title="Add to the main loop"
+                              disabled={tracks.some(
+                                (entry) => entry.id === track.id,
+                              )}
                             >
-                              Add
+                              {tracks.some((entry) => entry.id === track.id)
+                                ? "In loop"
+                                : "Add to loop"}
                             </button>
                             <button
+                              className="play-now-button"
                               type="button"
-                              onClick={() => void queueTrack(track, "next")}
-                              title="Play next"
-                            >
-                              Next
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void queueTrack(track, "now")}
+                              onClick={() => void playNow(track)}
                               title="Fade into this track now"
                             >
-                              Now
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openTrackEditor(track)}
-                              title="Review or edit track metadata"
-                            >
-                              Edit
+                              Play now
                             </button>
                           </>
                         ) : (
                           <>
                             <button
+                              className="play-now-button"
                               type="button"
-                              onClick={() => void queueTrack(track, "next")}
-                              title="Play next"
-                            >
-                              Next
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void queueTrack(track, "now")}
+                              onClick={() => void playNow(track)}
                               title="Fade into this track now"
                             >
-                              Now
+                              Play now
                             </button>
                             <button
                               type="button"
@@ -1199,8 +981,8 @@ export function AdminConsole() {
                       <span aria-hidden="true">♫</span>
                       <h3>Your library is ready for its first song.</h3>
                       <p>
-                        Upload MP3s and they will be identified, analyzed, and
-                        normalized before entering the loop.
+                        Upload MP3s here. The station prepares their volume
+                        automatically, then you choose Add to loop or Play now.
                       </p>
                       <button
                         type="button"
@@ -1248,12 +1030,11 @@ export function AdminConsole() {
                           )
                         }
                       >
-                        Next
+                        Next page
                       </button>
                     </nav>
                   )}
               </>
-            )}
           </section>
 
           <section
@@ -1269,9 +1050,8 @@ export function AdminConsole() {
             <div>
               <h2>Drop a batch of MP3s here</h2>
               <p>
-                Files process three at a time, and finalization is retry-safe.
-                Originals stay private while recognition, loudness, and
-                duplicate checks run in the background.
+                Upload as many songs as you need. They will appear in the
+                library when they are ready to play.
               </p>
             </div>
             <button
@@ -1285,162 +1065,6 @@ export function AdminConsole() {
         </div>
       </div>
 
-      {editingTrack && (
-        <div
-          className="track-editor-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.currentTarget === event.target && !savingEdit) {
-              setEditingTrack(null);
-            }
-          }}
-        >
-          <form
-            className="track-editor"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Edit ${editingTrack.title}`}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void saveTrackMetadata();
-            }}
-          >
-            <div className="track-editor-heading">
-              <div>
-                <p className="eyebrow">Metadata review</p>
-                <h2>Make the record recognizable.</h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close metadata editor"
-                onClick={() => setEditingTrack(null)}
-                disabled={savingEdit}
-              >
-                ×
-              </button>
-            </div>
-            <p className="track-editor-note">
-              Correct uncertain recognition here. Saving a “Needs review” track
-              approves it for the main loop.
-            </p>
-            {editingTrack.status === "review" &&
-              editingTrack.failureCode === "possible_duplicate" && (
-                <div className="duplicate-review-warning">
-                  <strong>Possible duplicate detected</strong>
-                  <p>
-                    {editingTrack.failureMessage ??
-                      "Audio analysis found a likely match already in the library."}
-                  </p>
-                  <span>Canonical track ID</span>
-                  <code>{editingTrack.duplicateOf ?? "Unavailable"}</code>
-                  <label className="duplicate-acknowledgement">
-                    <input
-                      type="checkbox"
-                      checked={duplicateAcknowledged}
-                      onChange={(event) =>
-                        setDuplicateAcknowledged(event.target.checked)
-                      }
-                      disabled={savingEdit || !editingTrack.duplicateOf}
-                    />
-                    <span>
-                      I reviewed this match and intend to keep and approve this
-                      separate track.
-                    </span>
-                  </label>
-                </div>
-              )}
-            {editingTrack.failureMessage &&
-              editingTrack.failureCode !== "possible_duplicate" && (
-                <p className="track-review-reason">
-                  <strong>Review reason:</strong> {editingTrack.failureMessage}
-                </p>
-              )}
-            <label>
-              Artist
-              <input
-                value={editFields.artist}
-                onChange={(event) =>
-                  setEditFields((current) => ({
-                    ...current,
-                    artist: event.target.value,
-                  }))
-                }
-                maxLength={255}
-                autoComplete="off"
-                required
-              />
-            </label>
-            <label>
-              Title
-              <input
-                value={editFields.title}
-                onChange={(event) =>
-                  setEditFields((current) => ({
-                    ...current,
-                    title: event.target.value,
-                  }))
-                }
-                maxLength={255}
-                autoComplete="off"
-                required
-              />
-            </label>
-            <label>
-              Album <span>optional</span>
-              <input
-                value={editFields.album}
-                onChange={(event) =>
-                  setEditFields((current) => ({
-                    ...current,
-                    album: event.target.value,
-                  }))
-                }
-                maxLength={255}
-                autoComplete="off"
-              />
-            </label>
-            <div className="track-editor-actions">
-              <button
-                className="archive-track-button"
-                type="button"
-                onClick={() => {
-                  const track = editingTrack;
-                  setEditingTrack(null);
-                  void archiveTrack(track);
-                }}
-                disabled={savingEdit}
-              >
-                Archive track
-              </button>
-              <span />
-              <button
-                type="button"
-                onClick={() => setEditingTrack(null)}
-                disabled={savingEdit}
-              >
-                Cancel
-              </button>
-              <button
-                className="save-track-button"
-                type="submit"
-                disabled={
-                  savingEdit ||
-                  (editingTrack.status === "review" &&
-                    editingTrack.failureCode === "possible_duplicate" &&
-                    (!editingTrack.duplicateOf || !duplicateAcknowledged))
-                }
-              >
-                {savingEdit
-                  ? "Saving…"
-                  : editingTrack.status === "review"
-                    ? "Approve track"
-                    : "Save metadata"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {notice && (
         <div className="console-toast" role="status">
           <span aria-hidden="true">✓</span>
@@ -1448,63 +1072,5 @@ export function AdminConsole() {
         </div>
       )}
     </main>
-  );
-}
-
-function JourneyPanel() {
-  const [shape, setShape] = useState("warm-rise");
-  const [length, setLength] = useState("90");
-
-  return (
-    <div className="journey-builder">
-      <div className="journey-copy">
-        <span className="journey-symbol" aria-hidden="true">✦</span>
-        <p className="eyebrow">Human-directed intelligence</p>
-        <h3>Set the feeling. Keep the final say.</h3>
-        <p>
-          Journey mode plans ahead from analyzed mood, energy, tempo, era, and
-          recent airplay. It never interrupts manual Play Next or Play Now
-          commands. The controls below preserve the intended design while the
-          music-analysis model is being introduced.
-        </p>
-      </div>
-      <div className="journey-controls">
-        <label>
-          Emotional shape
-          <select value={shape} onChange={(event) => setShape(event.target.value)}>
-            <option value="warm-rise">Warm welcome → soulful lift</option>
-            <option value="late-descent">Late-night slow descent</option>
-            <option value="reflective-release">Reflective → radiant release</option>
-            <option value="romantic">Romantic and unhurried</option>
-          </select>
-        </label>
-        <label>
-          Plan length
-          <select value={length} onChange={(event) => setLength(event.target.value)}>
-            <option value="60">About 1 hour</option>
-            <option value="90">About 90 minutes</option>
-            <option value="180">About 3 hours</option>
-          </select>
-        </label>
-        <div className="journey-curve" aria-label="Emotional energy curve">
-          {[22, 28, 35, 44, 58, 71, 79, 74, 61, 48, 36, 28].map(
-            (height, index) => (
-              <i key={`${height}-${index}`} style={{ height: `${height}%` }} />
-            ),
-          )}
-        </div>
-        <button
-          type="button"
-          className="journey-generate"
-          disabled
-        >
-          Available after mood analysis is enabled
-        </button>
-        <p className="journey-result">
-          Planned drafts will always appear in the main loop for review before
-          they can go live.
-        </p>
-      </div>
-    </div>
   );
 }
