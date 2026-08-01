@@ -31,6 +31,7 @@ test("server-renders the public station experience", async () => {
   assert.match(html, /<title>Zoom Black Magic<\/title>/i);
   assert.match(html, /On Air\. All Night Long\./);
   assert.match(html, /Tune in now/i);
+  assert.match(html, /Checking station/i);
   assert.match(html, /Owner login/i);
   assert.match(html, /Classic Jazz/);
   assert.match(html, /Smooth Soul/);
@@ -51,6 +52,9 @@ test("server-renders the private studio console shell", async () => {
   assert.match(html, /Drop a batch of MP3s here/);
   assert.match(html, /Add to loop/);
   assert.match(html, /Play now/);
+  assert.match(html, /Hear live music/);
+  assert.match(html, /Headphones strongly recommended/i);
+  assert.match(html, /Your microphone is never played back to you/i);
   assert.doesNotMatch(
     html,
     /Journey|Priority queue|Play Next|Needs review|>Mood<|>Energy</i,

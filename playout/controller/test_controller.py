@@ -20,8 +20,10 @@ from controller import (
     Config,
     ControllerState,
     FinishRecord,
+    LiquidsoapClient,
     PlayoutController,
     Prepared,
+    ShoutcastStreamHealth,
     StateStore,
     StudioPlayoutState,
     format_datetime,
@@ -100,6 +102,7 @@ class FakeApi:
         self.start_failures = 0
         self.studio = StudioPlayoutState(live=False, session_active=False)
         self.studio_failure = False
+        self.heartbeats: list[tuple[bool, str | None]] = []
 
     def claim(self, kind: str, request_id: str) -> Claim | None:
         self.claim_calls.append((kind, request_id))
@@ -125,7 +128,7 @@ class FakeApi:
         self.finish_calls.append(record)
 
     def heartbeat(self, online: bool, message: str | None = None) -> None:
-        del online, message
+        self.heartbeats.append((online, message))
 
     def studio_state(self) -> StudioPlayoutState:
         if self.studio_failure:
@@ -163,6 +166,7 @@ class FakeLiquidsoap:
         self.skips: list[str] = []
         self.fail_push = False
         self.studio_calls: list[tuple[bool, float]] = []
+        self.online = True
 
     def marker(self) -> str:
         return self.session
@@ -176,7 +180,7 @@ class FakeLiquidsoap:
         self.skips.append(queue)
 
     def output_online(self) -> bool:
-        return True
+        return self.online
 
     def set_studio_live(self, live: bool, duck_gain: float) -> None:
         self.studio_calls.append((live, duck_gain))
@@ -195,7 +199,116 @@ class FakeS3:
             Callback(10)
 
 
+class FakeStreamHealth:
+    def __init__(self, online: bool) -> None:
+        self.is_online = online
+        self.calls = 0
+
+    def online(self) -> bool:
+        self.calls += 1
+        return self.is_online
+
+
 class ControllerContractTests(unittest.TestCase):
+    def test_liquidsoap_output_status_uses_exact_states(self) -> None:
+        client = LiquidsoapClient(Path("unused.sock"))
+        accepted = ("on\nEND\n", "CONNECTED\r\nEND\r\n", "running\nEND\n", "started")
+        rejected = (
+            "connecting\nEND\n",
+            "connection failed\nEND\n",
+            "disconnected\nEND\n",
+            "not connected\nEND\n",
+            "stopped\nEND\n",
+            "off\nEND\n",
+            "unknown\nEND\n",
+            "\nEND\n",
+        )
+
+        for status in accepted:
+            with self.subTest(status=status), patch.object(
+                client, "command", return_value=status
+            ):
+                self.assertTrue(client.output_online())
+        for status in rejected:
+            with self.subTest(status=status), patch.object(
+                client, "command", return_value=status
+            ):
+                self.assertFalse(client.output_online())
+
+    def test_shoutcast_health_requires_streamstatus_one(self) -> None:
+        responses = deque(
+            [
+                httpx.Response(
+                    200,
+                    content=b"<SHOUTCASTSERVER><STREAMSTATUS>1</STREAMSTATUS></SHOUTCASTSERVER>",
+                ),
+                httpx.Response(
+                    200,
+                    content=b"<SHOUTCASTSERVER><STREAMSTATUS>0</STREAMSTATUS></SHOUTCASTSERVER>",
+                ),
+                httpx.Response(200, content=b"<html>not provider stats</html>"),
+            ]
+        )
+
+        def handler(_request: httpx.Request) -> httpx.Response:
+            return responses.popleft()
+
+        probe = ShoutcastStreamHealth(
+            "https://radio.example/stats?sid=1",
+            timeout=2,
+            client=httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+        self.assertTrue(probe.online())
+        self.assertFalse(probe.online())
+        with self.assertLogs("zbm.playout", level="WARNING"):
+            self.assertFalse(probe.online())
+
+    def test_external_health_overrides_started_liquidsoap_output(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            api = FakeApi()
+            provider = FakeStreamHealth(False)
+            controller = PlayoutController(
+                api=api,
+                cache=FakeCache(root),  # type: ignore[arg-type]
+                liquidsoap=FakeLiquidsoap(),
+                store=StateStore(root / "state.json"),
+                config=config(root),
+                external_stream_health=provider,
+            )
+
+            controller.heartbeat()
+
+            self.assertEqual(provider.calls, 1)
+            self.assertEqual(
+                api.heartbeats,
+                [(False, "Public SHOUTcast source unavailable")],
+            )
+
+    def test_external_health_is_not_called_when_liquidsoap_is_down(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            api = FakeApi()
+            liquidsoap = FakeLiquidsoap()
+            liquidsoap.online = False
+            provider = FakeStreamHealth(True)
+            controller = PlayoutController(
+                api=api,
+                cache=FakeCache(root),  # type: ignore[arg-type]
+                liquidsoap=liquidsoap,
+                store=StateStore(root / "state.json"),
+                config=config(root),
+                external_stream_health=provider,
+            )
+
+            controller.heartbeat()
+
+            self.assertEqual(provider.calls, 0)
+            self.assertEqual(
+                api.heartbeats,
+                [(False, "Liquidsoap output unavailable")],
+            )
+
     def test_studio_sync_ducks_and_api_failure_restores_music(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -23,6 +23,7 @@ station_url =
 crossfade_seconds =
   float_of_string(environment.get(default="4", "CROSSFADE_SECONDS"))
 studio_mic_url = environment.get("STUDIO_MIC_URL")
+studio_program_udp_url = environment.get("STUDIO_PROGRAM_UDP_URL")
 
 now_queue = request.queue(id="now_queue", prefetch=1)
 next_queue = request.queue(id="next_queue", prefetch=2)
@@ -145,6 +146,31 @@ server.register(
 )
 
 music_bed = amplify(id="studio_music_bed", override=null, effective_music_gain, radio)
+
+# Feed the DJ a private mix-minus cue: the same post-duck music bed listeners
+# hear, but without the DJ's microphone. UDP is intentionally one-way and the
+# output restarts independently, so a missing monitor receiver cannot stall the
+# primary SHOUTcast/Icecast output.
+studio_program =
+  buffer(
+    id="studio_program_buffer",
+    buffer=0.1,
+    max=0.5,
+    fallible=false,
+    music_bed
+  )
+output.url(
+  id="studio_program_output",
+  restart_delay=2.,
+  self_sync=false,
+  url=studio_program_udp_url,
+  %ffmpeg(
+    format="mpegts",
+    %audio(codec="libopus", samplerate=48000, b="96k")
+  ),
+  studio_program
+)
+
 radio = add(id="studio_mix", normalize=false, [music_bed, studio_mic])
 radio = clip(id="studio_output_safety", radio)
 

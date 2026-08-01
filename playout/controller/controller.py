@@ -7,11 +7,13 @@ import socket
 import threading
 import time
 import uuid
+import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Protocol
+from urllib.parse import urlsplit
 
 import boto3
 import httpx
@@ -87,6 +89,8 @@ class Config:
     heartbeat_seconds: float
     crossfade_seconds: float
     studio_duck_gain: float = 0.25
+    external_stream_health_url: str | None = None
+    external_stream_health_timeout_seconds: float = 5.0
 
     @classmethod
     def from_env(cls) -> Config:
@@ -100,6 +104,25 @@ class Config:
         studio_duck_gain = positive_float_env("STUDIO_DUCK_GAIN", 0.25)
         if studio_duck_gain > 0.8:
             raise ValueError("STUDIO_DUCK_GAIN must be no greater than 0.8")
+        external_stream_health_url = (
+            os.environ.get("EXTERNAL_STREAM_HEALTH_URL", "").strip() or None
+        )
+        if mode == "production" and external_stream_health_url is None:
+            raise ValueError(
+                "EXTERNAL_STREAM_HEALTH_URL is required for production stream verification"
+            )
+        if external_stream_health_url is not None:
+            health_url = urlsplit(external_stream_health_url)
+            if health_url.scheme not in {"http", "https"} or not health_url.hostname:
+                raise ValueError("EXTERNAL_STREAM_HEALTH_URL must be an HTTP(S) URL")
+            if health_url.username is not None or health_url.password is not None:
+                raise ValueError("EXTERNAL_STREAM_HEALTH_URL must not contain credentials")
+            if health_url.fragment:
+                raise ValueError("EXTERNAL_STREAM_HEALTH_URL must not contain a fragment")
+            if mode == "production" and health_url.scheme != "https":
+                raise ValueError(
+                    "EXTERNAL_STREAM_HEALTH_URL must use HTTPS in production"
+                )
         return cls(
             api_base_url=required_env("API_BASE_URL").rstrip("/"),
             api_token=required_env("PLAYOUT_API_TOKEN"),
@@ -119,6 +142,10 @@ class Config:
             heartbeat_seconds=positive_float_env("HEARTBEAT_SECONDS", 10),
             crossfade_seconds=positive_float_env("CROSSFADE_SECONDS", 4),
             studio_duck_gain=studio_duck_gain,
+            external_stream_health_url=external_stream_health_url,
+            external_stream_health_timeout_seconds=positive_float_env(
+                "EXTERNAL_STREAM_HEALTH_TIMEOUT_SECONDS", 5
+            ),
         )
 
 
@@ -467,6 +494,53 @@ class Liquidsoap(Protocol):
     def set_studio_live(self, live: bool, duck_gain: float) -> None: ...
 
 
+class StreamHealth(Protocol):
+    def online(self) -> bool: ...
+
+
+class ShoutcastStreamHealth:
+    """Fail-closed check of the public SHOUTcast source status.
+
+    Liquidsoap reports that an output is started while it is retrying a failed
+    upstream connection. The provider's public stats document is therefore the
+    authoritative production signal exposed to listeners.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        timeout: float,
+        client: httpx.Client | None = None,
+    ):
+        self.url = url
+        self.client = client or httpx.Client(
+            timeout=timeout,
+            follow_redirects=False,
+            headers={
+                "Accept": "application/xml, text/xml;q=0.9",
+                "User-Agent": "ZoomBlackMagic-Playout/1.0",
+            },
+        )
+
+    def online(self) -> bool:
+        try:
+            response = self.client.get(self.url)
+            response.raise_for_status()
+            document = ET.fromstring(response.content)
+        except (httpx.HTTPError, ET.ParseError, OSError):
+            LOGGER.warning("external stream health check failed", exc_info=True)
+            return False
+
+        for element in document.iter():
+            tag = element.tag.rsplit("}", 1)[-1].casefold()
+            if tag != "streamstatus":
+                continue
+            return (element.text or "").strip() == "1"
+
+        LOGGER.warning("external stream health response omitted STREAMSTATUS")
+        return False
+
+
 class LiquidsoapClient:
     def __init__(self, path: Path, timeout: float = 5):
         self.path = path
@@ -514,12 +588,23 @@ class LiquidsoapClient:
 
     def output_online(self) -> bool:
         try:
-            status = self.command("radio_output.status").casefold()
+            response = self.command("radio_output.status")
         except (OSError, RuntimeError):
             return False
-        if any(word in status for word in ("disconnected", "stopped", "not connected")):
-            return False
-        return any(word in status for word in ("connected", "running", "started", "on"))
+        status_lines = [
+            line.strip().casefold()
+            for line in response.replace("\r\n", "\n").splitlines()
+            if line.strip() and line.strip().casefold() != "end"
+        ]
+        # Liquidsoap's server response is a discrete state, not prose to search.
+        # Exact matching prevents values such as "connecting" or
+        # "connection failed" from being accepted because they contain "on".
+        return len(status_lines) == 1 and status_lines[0] in {
+            "connected",
+            "on",
+            "running",
+            "started",
+        }
 
     def set_studio_live(self, live: bool, duck_gain: float) -> None:
         target_music = duck_gain if live else 1.0
@@ -729,6 +814,7 @@ class PlayoutController:
         store: StateStore,
         config: Config,
         clock: Callable[[], datetime] = utcnow,
+        external_stream_health: StreamHealth | None = None,
     ):
         self.api = api
         self.cache = cache
@@ -736,6 +822,7 @@ class PlayoutController:
         self.store = store
         self.config = config
         self.clock = clock
+        self.external_stream_health = external_stream_health
         self.state = store.load()
         self.last_heartbeat = 0.0
         self.studio_live = False
@@ -991,7 +1078,12 @@ class PlayoutController:
         if now - self.last_heartbeat < self.config.heartbeat_seconds:
             return
         online = self.liquidsoap.output_online()
-        self.api.heartbeat(online, None if online else "Liquidsoap output unavailable")
+        message = None if online else "Liquidsoap output unavailable"
+        if online and self.external_stream_health is not None:
+            online = self.external_stream_health.online()
+            if not online:
+                message = "Public SHOUTcast source unavailable"
+        self.api.heartbeat(online, message)
         self.last_heartbeat = now
 
     def sync_studio(self) -> None:
@@ -1059,6 +1151,12 @@ def build_controller(config: Config) -> PlayoutController:
     )
     cache = Cache.from_config(config)
     liquidsoap = LiquidsoapClient(config.liquidsoap_socket)
+    external_stream_health = None
+    if config.external_stream_health_url is not None:
+        external_stream_health = ShoutcastStreamHealth(
+            config.external_stream_health_url,
+            config.external_stream_health_timeout_seconds,
+        )
     store = StateStore(config.cache_root / "controller-state.json")
     return PlayoutController(
         api=api,
@@ -1066,6 +1164,7 @@ def build_controller(config: Config) -> PlayoutController:
         liquidsoap=liquidsoap,
         store=store,
         config=config,
+        external_stream_health=external_stream_health,
     )
 
 

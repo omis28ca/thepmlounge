@@ -295,6 +295,17 @@ select:focus-visible {
   box-shadow: none;
 }
 
+.live-indicator.is-offline {
+  background: #b96f63;
+  box-shadow: 0 0 12px rgba(185, 111, 99, 0.5);
+  animation: none;
+}
+
+.live-indicator.is-checking {
+  background: rgba(245, 241, 232, 0.38);
+  box-shadow: none;
+}
+
 .record-halo {
   position: absolute;
   z-index: 0;
@@ -1144,6 +1155,188 @@ select:focus-visible {
   text-decoration: underline;
   text-decoration-color: rgba(212, 166, 74, 0.25);
   text-underline-offset: 3px;
+}
+
+.studio-monitor {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns:
+    minmax(13rem, 1.15fr)
+    minmax(14rem, 1.2fr)
+    minmax(10rem, auto)
+    minmax(8rem, 0.7fr)
+    minmax(13rem, 1fr);
+  gap: 0.8rem 1rem;
+  align-items: center;
+  padding-top: 0.9rem;
+  border-top: 1px solid rgba(212, 166, 74, 0.16);
+}
+
+.studio-monitor audio {
+  display: none;
+}
+
+.studio-monitor-copy strong,
+.studio-monitor-copy small {
+  display: block;
+}
+
+.studio-monitor-copy strong {
+  margin-top: 0.25rem;
+  color: var(--gold-bright);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.studio-monitor-copy small {
+  margin-top: 0.18rem;
+  color: rgba(245, 241, 232, 0.45);
+  font-size: 0.57rem;
+}
+
+.studio-monitor-state {
+  display: grid;
+  min-width: 0;
+  gap: 0.28rem;
+  color: rgba(245, 241, 232, 0.48);
+  font-size: 0.59rem;
+  line-height: 1.35;
+}
+
+.studio-monitor-status {
+  display: inline-flex;
+  width: fit-content;
+  gap: 0.45rem;
+  align-items: center;
+  color: rgba(245, 241, 232, 0.7);
+  font-size: 0.61rem;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+}
+
+.studio-monitor-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(245, 241, 232, 0.28);
+}
+
+.studio-monitor.monitor-listening .studio-monitor-status i {
+  background: var(--green);
+  box-shadow: 0 0 14px rgba(103, 154, 92, 0.65);
+}
+
+.studio-monitor.monitor-connecting .studio-monitor-status i,
+.studio-monitor.monitor-reconnecting .studio-monitor-status i {
+  background: var(--gold);
+  box-shadow: 0 0 14px rgba(212, 166, 74, 0.5);
+  animation: pulse 1.1s infinite;
+}
+
+.studio-monitor.monitor-safety-muted .studio-monitor-status i {
+  background: var(--gold);
+  box-shadow: 0 0 14px rgba(212, 166, 74, 0.55);
+}
+
+.studio-monitor-toggle {
+  display: inline-flex;
+  min-height: 52px;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--gold);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--gold-bright);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.studio-monitor-toggle[aria-pressed="true"] {
+  border-color: rgba(245, 241, 232, 0.24);
+  color: rgba(245, 241, 232, 0.8);
+}
+
+.studio-monitor-toggle:focus-visible,
+.studio-monitor-output button:focus-visible,
+.studio-monitor-output select:focus-visible,
+.studio-monitor-volume input:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 3px;
+}
+
+.studio-monitor-volume {
+  display: grid;
+  gap: 0.35rem;
+  color: rgba(245, 241, 232, 0.54);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.studio-monitor-volume input {
+  width: 100%;
+  min-height: 24px;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.studio-monitor-output {
+  display: grid;
+  min-width: 0;
+  gap: 0.3rem;
+}
+
+.studio-monitor-output > span {
+  overflow: hidden;
+  color: rgba(245, 241, 232, 0.72);
+  font-size: 0.61rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-monitor-output > div {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.studio-monitor-output button,
+.studio-monitor-output select {
+  min-height: 34px;
+  padding: 0.42rem 0.55rem;
+  border: 1px solid rgba(212, 166, 74, 0.24);
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(245, 241, 232, 0.72);
+  cursor: pointer;
+  font-size: 0.55rem;
+}
+
+.studio-monitor-output select {
+  width: 100%;
+  background: #0b0907;
+}
+
+.studio-monitor-output button:disabled {
+  cursor: wait;
+  opacity: 0.48;
+}
+
+.studio-monitor-output small {
+  color: rgba(245, 241, 232, 0.42);
+  font-size: 0.53rem;
+  line-height: 1.35;
+}
+
+.studio-monitor-output .studio-monitor-output-message {
+  color: var(--gold-bright);
 }
 
 .studio-mic-settings {
@@ -2346,6 +2539,10 @@ select:focus-visible {
     grid-template-columns: 1fr 1fr;
   }
 
+  .studio-monitor {
+    grid-template-columns: minmax(12rem, 1fr) minmax(13rem, 1fr) auto;
+  }
+
   .studio-mic-settings-actions {
     justify-content: flex-end;
   }
@@ -2449,6 +2646,16 @@ select:focus-visible {
 
   .studio-mic-settings {
     grid-template-columns: 1fr;
+  }
+
+  .studio-monitor {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .studio-monitor-copy,
+  .studio-monitor-state,
+  .studio-monitor-output {
+    grid-column: 1 / -1;
   }
 
   .studio-mic-settings-actions {
@@ -2590,6 +2797,27 @@ select:focus-visible {
 
   .studio-mic-toggle {
     width: 100%;
+  }
+
+  .studio-monitor {
+    grid-template-columns: 1fr;
+  }
+
+  .studio-monitor-copy,
+  .studio-monitor-state,
+  .studio-monitor-toggle,
+  .studio-monitor-volume,
+  .studio-monitor-output {
+    grid-column: 1;
+  }
+
+  .studio-monitor-toggle {
+    width: 100%;
+  }
+
+  .studio-monitor-output button,
+  .studio-monitor-output select {
+    min-height: 42px;
   }
 
   .studio-mic-settings-button {

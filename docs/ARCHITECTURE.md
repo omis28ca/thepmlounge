@@ -27,6 +27,8 @@ flowchart LR
     Controller --> MinIO
     Controller --> Liquidsoap[Liquidsoap]
     MediaMTX -->|Private RTSP| Liquidsoap
+    Liquidsoap -->|Private Opus MPEG-TS cue| MediaMTX
+    MediaMTX -->|Authenticated WHEP monitor| Web
     Liquidsoap --> Radiocast[Radioca.st /stream]
     Listener --> Radiocast
 ```
@@ -69,9 +71,16 @@ The browser publishes only the microphone to MediaMTX over WebRTC. Liquidsoap
 receives it on the private Docker network and performs the actual station mix:
 music ramps down quickly, the voice is gated and normalized, and music restores
 more gently when the microphone ends. This happens before the MP3 stream is sent
-to Radioca.st, so every listener hears the same mix. The public player remains
-delayed by its normal encoder, relay, and player buffering; the studio's track
-state, not the public player, is the operator timing reference.
+to Radioca.st, so every listener hears the same mix.
+
+For timing, Liquidsoap also branches the post-duck music bed before adding the
+microphone, encodes that mix-minus cue as 48 kHz Opus in MPEG-TS, and sends it by
+one-way UDP to MediaMTX on the private playout network. The protected Studio reads
+that cue over WHEP/WebRTC. It therefore follows the active song and ducking without
+feeding the DJ's delayed voice back into their headphones. Cue-output errors retry
+independently behind a 100 ms prebuffer capped at 500 ms and cannot interrupt the
+primary MP3 broadcast. The public player remains delayed by its normal encoder,
+relay, and player buffering and is not an operator timing reference.
 
 ## Ingestion lifecycle
 
@@ -134,9 +143,12 @@ changes are written to the audit trail.
   expiring; the MinIO console is not exposed.
 - Liquidsoap's unauthenticated command server is Unix-socket-only and shared
   only with the controller.
-- WebRTC publishing requires a short-lived, session-bound HMAC token. MediaMTX
-  validates that token through the private API before accepting a publisher;
-  its RTSP reader uses separate static credentials known only inside the stack.
+- WebRTC microphone publishing requires a short-lived, session-bound HMAC token.
+  MediaMTX validates that token through the private API before accepting a
+  publisher; its RTSP reader uses separate static credentials known only inside
+  the stack. Monitor playback uses a distinct five-minute HMAC token scoped only
+  to `read`, `studio-program`, and `webrtc`; Caddy never exposes the MediaMTX
+  signaling endpoint without the protected admin session in front of it.
 
 ## Persistence and backup unit
 

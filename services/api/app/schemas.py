@@ -305,6 +305,12 @@ class StudioSessionView(StrictModel):
     expires_at: datetime
 
 
+class StudioMonitorTokenView(StrictModel):
+    token: str
+    whep_url: str
+    expires_at: datetime
+
+
 class StudioSessionHeartbeat(StrictModel):
     session_id: uuid.UUID
 

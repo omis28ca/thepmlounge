@@ -35,6 +35,7 @@ x-api-environment: &api-environment
   STUDIO_READER_USER: ${STUDIO_READER_USER:-studio-reader}
   STUDIO_READER_PASSWORD: ${STUDIO_READER_PASSWORD:?Set a 32+ character STUDIO_READER_PASSWORD}
   STUDIO_PUBLISH_TOKEN_TTL_SECONDS: "${STUDIO_PUBLISH_TOKEN_TTL_SECONDS:-3600}"
+  STUDIO_MONITOR_TOKEN_TTL_SECONDS: "${STUDIO_MONITOR_TOKEN_TTL_SECONDS:-300}"
   STUDIO_SESSION_TIMEOUT_SECONDS: "${STUDIO_SESSION_TIMEOUT_SECONDS:-12}"
 
 x-controller-environment: &controller-environment
@@ -56,6 +57,7 @@ x-controller-environment: &controller-environment
   HEARTBEAT_SECONDS: ${HEARTBEAT_SECONDS:-10}
   CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
   STUDIO_DUCK_GAIN: "${STUDIO_DUCK_GAIN:-0.25}"
+  EXTERNAL_STREAM_HEALTH_TIMEOUT_SECONDS: "${EXTERNAL_STREAM_HEALTH_TIMEOUT_SECONDS:-5}"
 
 services:
   caddy:
@@ -416,8 +418,9 @@ services:
     volumes:
       - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
     networks:
-      - app
-      - playout
+      app:
+      playout:
+        ipv4_address: 172.29.30.2
     depends_on:
       api:
         condition: service_healthy
@@ -484,6 +487,7 @@ services:
       STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Zoom Black Magic Radio}
       STATION_URL: https://${PUBLIC_DOMAIN:-zoomblackmagic.com}
       STUDIO_MIC_URL: rtsp://${STUDIO_READER_USER:-studio-reader}:${STUDIO_READER_PASSWORD:?Set STUDIO_READER_PASSWORD}@mediamtx:8554/studio-mic
+      STUDIO_PROGRAM_UDP_URL: "udp://mediamtx:10000?pkt_size=1316"
     volumes:
       - playout_state:/var/lib/zoom-radio:ro
       - playout_runtime:/run/zbm-playout
@@ -553,7 +557,7 @@ services:
     environment:
       STREAM_MODE: production
       PRODUCTION_STREAM_CONFIRM: ${PRODUCTION_STREAM_CONFIRM:-}
-      STREAM_OUTPUT_HOST: ${RADIOCAST_HOST:-zoombla1-gecko.radioca.st}
+      STREAM_OUTPUT_HOST: ${RADIOCAST_HOST:-falcon.shoutca.st}
       STREAM_OUTPUT_PORT: "${RADIOCAST_PORT:-0}"
       STREAM_OUTPUT_PROTOCOL: ${RADIOCAST_PROTOCOL:?Set the verified Radioca source protocol}
       ALLOW_PLAINTEXT_SOURCE: ${ALLOW_PLAINTEXT_SOURCE:-}
@@ -567,6 +571,7 @@ services:
       STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Zoom Black Magic Radio}
       STATION_URL: https://${PUBLIC_DOMAIN:-zoomblackmagic.com}
       STUDIO_MIC_URL: rtsp://${STUDIO_READER_USER:-studio-reader}:${STUDIO_READER_PASSWORD:?Set STUDIO_READER_PASSWORD}@mediamtx:8554/studio-mic
+      STUDIO_PROGRAM_UDP_URL: "udp://mediamtx:10000?pkt_size=1316"
     volumes:
       - playout_state:/var/lib/zoom-radio:ro
       - playout_runtime:/run/zbm-playout
@@ -595,6 +600,7 @@ services:
       <<: *controller-environment
       STREAM_MODE: production
       PRODUCTION_STREAM_CONFIRM: ${PRODUCTION_STREAM_CONFIRM:-}
+      EXTERNAL_STREAM_HEALTH_URL: ${RADIOCAST_HEALTH_URL:-https://zoombla1-gecko.radioca.st/stats?sid=1}
     volumes:
       - playout_state:/var/lib/zoom-radio
       - playout_runtime:/run/zbm-playout

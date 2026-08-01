@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { WhipPublisher } from "../lib/whip-publisher";
+import { StudioMonitor } from "./StudioMonitor";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 const HEARTBEAT_MILLISECONDS = 3_000;
@@ -159,6 +160,7 @@ export function StudioMicBar({
   const [settingsError, setSettingsError] = useState("");
   const [recordingHotkey, setRecordingHotkey] = useState(false);
   const [draftHotkey, setDraftHotkey] = useState("Control+Shift+KeyM");
+  const [micOnAir, setMicOnAir] = useState(false);
 
   const streamRef = useRef<MediaStream | null>(null);
   const publisherRef = useRef<WhipPublisher | null>(null);
@@ -167,14 +169,9 @@ export function StudioMicBar({
   const meterFrameRef = useRef<number | null>(null);
   const meterContextRef = useRef<AudioContext | null>(null);
   const mountedRef = useRef(true);
-  const micLiveRef = useRef(false);
   const activeDeviceIdRef = useRef("");
   const connectSequenceRef = useRef(0);
   const toggleBusyRef = useRef(false);
-
-  useEffect(() => {
-    micLiveRef.current = status === "live";
-  }, [status]);
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return [];
@@ -229,10 +226,10 @@ export function StudioMicBar({
     (failure: string) => {
       const sessionId = sessionIdRef.current;
       sessionIdRef.current = null;
-      micLiveRef.current = false;
       stopLocalResources();
       void closeBackendSession(sessionId);
       if (mountedRef.current) {
+        setMicOnAir(false);
         setStatus("error");
         setMessage(failure);
       }
@@ -453,7 +450,7 @@ export function StudioMicBar({
         body: JSON.stringify({ session_id: sessionId, live: goingLive }),
       });
       const result = (await response.json()) as { live: boolean };
-      micLiveRef.current = result.live;
+      setMicOnAir(result.live);
       setStatus(result.live ? "live" : "ready");
       setMessage(
         result.live
@@ -484,6 +481,7 @@ export function StudioMicBar({
         const loaded = (await response.json()) as StudioConfig;
         if (!mountedRef.current) return;
         setConfig(loaded);
+        setMicOnAir(loaded.mic_live);
         setDraftHotkey(loaded.mic_hotkey);
         setSelectedDeviceId(loaded.preferred_mic_device_id ?? "");
         await refreshDevices();
@@ -690,6 +688,8 @@ export function StudioMicBar({
           Microphone settings
         </button>
       </div>
+
+      <StudioMonitor micLive={micOnAir} />
 
       {settingsOpen && (
         <div className="studio-mic-settings">

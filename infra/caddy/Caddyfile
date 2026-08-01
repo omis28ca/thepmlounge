@@ -25,7 +25,7 @@
 (public_security_headers) {
 	header {
 		-Server
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Permissions-Policy "camera=(), microphone=(), speaker-selection=(), geolocation=(), payment=(), usb=()"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
@@ -37,7 +37,7 @@
 		-Server
 		Cache-Control "no-store"
 		Pragma "no-cache"
-		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
+		Permissions-Policy "camera=(), microphone=(self), speaker-selection=(self), geolocation=(), payment=(), usb=()"
 		Referrer-Policy "no-referrer"
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
@@ -110,10 +110,21 @@
 		@internal_api path /api/internal/*
 		respond @internal_api 404
 
+		@studio_program path /studio-webrtc/studio-program/*
+		handle @studio_program {
+			uri strip_prefix /studio-webrtc
+			reverse_proxy mediamtx:8889 {
+				header_up Authorization "Bearer {http.request.header.X-Studio-Monitor-Token}"
+				header_up -X-Studio-Monitor-Token
+				header_up -X-Studio-Publish-Token
+			}
+		}
+
 		handle_path /studio-webrtc/* {
 			reverse_proxy mediamtx:8889 {
 				header_up Authorization "Bearer {http.request.header.X-Studio-Publish-Token}"
 				header_up -X-Studio-Publish-Token
+				header_up -X-Studio-Monitor-Token
 			}
 		}
 

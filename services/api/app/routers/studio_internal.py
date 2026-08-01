@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import hmac
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
 from app.schemas import MediaMTXAuthRequest
-from app.services.studio import publish_token_is_current
+from app.services.studio import (
+    StudioSessionError,
+    publish_token_is_current,
+    verify_monitor_token,
+)
 
 router = APIRouter(prefix="/internal/studio", tags=["internal-studio"])
 
@@ -22,13 +27,10 @@ async def media_auth(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> None:
-    """Authenticate the single browser publisher and Liquidsoap RTSP reader."""
-
-    if body.path != "studio-mic":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+    """Authenticate browser Studio media and Liquidsoap's private RTSP reader."""
 
     settings = request.app.state.settings
-    if body.action == "read" and body.protocol == "rtsp":
+    if body.path == "studio-mic" and body.action == "read" and body.protocol == "rtsp":
         expected_user = settings.studio_reader_user
         expected_password = settings.studio_reader_password.get_secret_value()
         if hmac.compare_digest(body.user, expected_user) and hmac.compare_digest(
@@ -37,8 +39,25 @@ async def media_auth(
             return
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
 
-    if body.action == "publish" and body.protocol == "webrtc" and body.token:
+    if (
+        body.path == "studio-mic"
+        and body.action == "publish"
+        and body.protocol == "webrtc"
+        and body.token
+    ):
         if await publish_token_is_current(session, settings, body.token):
             return
+
+    if (
+        body.path == "studio-program"
+        and body.action == "read"
+        and body.protocol == "webrtc"
+        and body.token
+    ):
+        try:
+            verify_monitor_token(settings, body.token)
+            return
+        except StudioSessionError:
+            pass
 
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)

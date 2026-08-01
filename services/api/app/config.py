@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     studio_reader_user: str = "studio-reader"
     studio_reader_password: SecretStr = SecretStr("development-studio-reader-secret")
     studio_publish_token_ttl_seconds: int = Field(default=3600, ge=60, le=86_400)
+    studio_monitor_token_ttl_seconds: int = Field(default=300, ge=60, le=900)
     studio_session_timeout_seconds: int = Field(default=12, ge=6, le=60)
 
     loudness_target_lufs: float = Field(default=-14.0, ge=-24.0, le=-8.0)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -16,6 +17,7 @@ from app.db import utcnow
 from app.models import StudioState
 
 HOTKEY_PART = re.compile(r"^[A-Za-z][A-Za-z0-9]{0,31}$")
+MONITOR_TOKEN_PURPOSE = b"studio-monitor-v1."
 
 
 class StudioSessionError(ValueError):
@@ -226,6 +228,30 @@ def create_publish_token(
     return f"{encoded}.{_b64url_encode(signature)}", expires_at
 
 
+def create_monitor_token(
+    settings: Settings,
+    *,
+    subject: str,
+) -> tuple[str, datetime]:
+    expires_at = utcnow() + timedelta(seconds=settings.studio_monitor_token_ttl_seconds)
+    payload = {
+        "action": "read",
+        "exp": int(expires_at.timestamp()),
+        "path": "studio-program",
+        "protocol": "webrtc",
+        "sub": subject,
+    }
+    encoded = _b64url_encode(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    signature = hmac.new(
+        settings.studio_publish_token_secret.get_secret_value().encode("utf-8"),
+        MONITOR_TOKEN_PURPOSE + encoded.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return f"{encoded}.{_b64url_encode(signature)}", expires_at
+
+
 def verify_publish_token(settings: Settings, token: str) -> dict[str, str | int]:
     try:
         encoded, supplied_signature = token.split(".", 1)
@@ -247,8 +273,36 @@ def verify_publish_token(settings: Settings, token: str) -> dict[str, str | int]
         if not isinstance(payload.get("sub"), str) or not payload["sub"]:
             raise ValueError("token subject missing")
         return payload
-    except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+    except (ValueError, TypeError, KeyError, binascii.Error, json.JSONDecodeError) as exc:
         raise StudioSessionError("invalid studio publish token") from exc
+
+
+def verify_monitor_token(settings: Settings, token: str) -> dict[str, str | int]:
+    try:
+        encoded, supplied_signature = token.split(".", 1)
+        expected_signature = hmac.new(
+            settings.studio_publish_token_secret.get_secret_value().encode("utf-8"),
+            MONITOR_TOKEN_PURPOSE + encoded.encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        if not hmac.compare_digest(_b64url_decode(supplied_signature), expected_signature):
+            raise ValueError("signature mismatch")
+        payload = json.loads(_b64url_decode(encoded))
+        if not isinstance(payload, dict):
+            raise ValueError("invalid payload")
+        if int(payload.get("exp", 0)) <= int(utcnow().timestamp()):
+            raise ValueError("token expired")
+        if (
+            payload.get("action") != "read"
+            or payload.get("path") != "studio-program"
+            or payload.get("protocol") != "webrtc"
+        ):
+            raise ValueError("token scope mismatch")
+        if not isinstance(payload.get("sub"), str) or not payload["sub"]:
+            raise ValueError("token subject missing")
+        return payload
+    except (ValueError, TypeError, KeyError, binascii.Error, json.JSONDecodeError) as exc:
+        raise StudioSessionError("invalid studio monitor token") from exc
 
 
 async def publish_token_is_current(

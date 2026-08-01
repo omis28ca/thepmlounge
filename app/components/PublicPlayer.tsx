@@ -10,7 +10,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 type StationStatus = {
   listeners?: number | null;
   song?: string | null;
-  online?: boolean;
+  online: boolean | null;
   streamUrl: string;
 };
 
@@ -33,7 +33,7 @@ export function PublicPlayer() {
   const [station, setStation] = useState<StationStatus>({
     listeners: null,
     song: "Zoom Black Magic Radio",
-    online: false,
+    online: null,
     streamUrl: STREAM_URL,
   });
 
@@ -110,13 +110,28 @@ export function PublicPlayer() {
 
   const trackTitle = station.song || "Zoom Black Magic Radio";
 
-  const statusText = {
-    idle: "Tap play to tune in",
-    loading: "Connecting to the live stream…",
-    playing: muted ? "Playing muted" : "Live · Connected",
-    paused: "Paused",
-    error: "Connection unavailable — tap to retry",
-  }[playerState];
+  const statusText =
+    station.online === false && playerState !== "loading"
+      ? "Station source is offline — tap to check again"
+      : {
+          idle: "Tap play to tune in",
+          loading: "Connecting to the live stream…",
+          playing: muted ? "Playing muted" : "Live · Connected",
+          paused: "Paused",
+          error: "Connection unavailable — tap to retry",
+        }[playerState];
+  const availabilityLabel =
+    station.online === true
+      ? "Live · Streaming now"
+      : station.online === false
+        ? "Station temporarily offline"
+        : "Checking station";
+  const availabilityClass =
+    station.online === true
+      ? "is-online"
+      : station.online === false
+        ? "is-offline"
+        : "is-checking";
 
   return (
     <>
@@ -132,8 +147,11 @@ export function PublicPlayer() {
       <div className="player-frame">
         <div className="player-header">
           <div>
-            <span className="live-indicator" aria-hidden="true" />
-            <span>Live · Streaming now</span>
+            <span
+              className={`live-indicator ${availabilityClass}`}
+              aria-hidden="true"
+            />
+            <span>{availabilityLabel}</span>
           </div>
           <span>Jazz · Soul · R&amp;B</span>
         </div>
@@ -150,7 +168,11 @@ export function PublicPlayer() {
               type="button"
               onClick={togglePlayback}
               aria-label={
-                playerState === "playing" ? "Pause live radio" : "Play live radio"
+                playerState === "playing"
+                  ? "Pause live radio"
+                  : station.online === false
+                    ? "Retry live radio"
+                    : "Play live radio"
               }
             >
               <span aria-hidden="true">
@@ -173,7 +195,9 @@ export function PublicPlayer() {
                 />
               </label>
               <p
-                className={`stream-status ${playerState === "error" ? "is-error" : ""}`}
+                className={`stream-status ${
+                  playerState === "error" || station.online === false ? "is-error" : ""
+                }`}
                 aria-live="polite"
               >
                 {playerState === "loading" && (
@@ -194,13 +218,19 @@ export function PublicPlayer() {
           ref={audioRef}
           preload="none"
           onWaiting={() => setPlayerState("loading")}
-          onPlaying={() => setPlayerState("playing")}
+          onPlaying={() => {
+            setPlayerState("playing");
+            setStation((current) => ({ ...current, online: true }));
+          }}
           onPause={() =>
             setPlayerState((current) =>
               current === "playing" ? "paused" : current,
             )
           }
-          onError={() => setPlayerState("error")}
+          onError={() => {
+            setPlayerState("error");
+            void refreshStatus();
+          }}
           onStalled={() => setPlayerState("loading")}
         >
           <source src={station.streamUrl} type="audio/mpeg" />

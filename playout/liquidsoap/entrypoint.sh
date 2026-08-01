@@ -11,6 +11,7 @@ STREAM_OUTPUT_PASSWORD
 STREAM_OUTPUT_MOUNT
 STREAM_BITRATE_KBPS
 STUDIO_MIC_URL
+STUDIO_PROGRAM_UDP_URL
 "
 
 for variable_name in $required_vars; do
@@ -56,6 +57,13 @@ case "$STREAM_OUTPUT_MOUNT" in
     exit 64
     ;;
 esac
+
+# Keep the cue feed one-way and confined to MediaMTX on the private playout
+# network. It is deliberately not a deployer-configurable external output.
+if [ "$STUDIO_PROGRAM_UDP_URL" != "udp://mediamtx:10000?pkt_size=1316" ]; then
+  echo "fatal: STUDIO_PROGRAM_UDP_URL must target the private MediaMTX cue input" >&2
+  exit 78
+fi
 
 case "$STREAM_MODE" in
   development)

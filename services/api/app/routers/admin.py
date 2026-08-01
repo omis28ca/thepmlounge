@@ -35,6 +35,7 @@ from app.schemas import (
     StudioConfigView,
     StudioMicLiveRequest,
     StudioMicLiveView,
+    StudioMonitorTokenView,
     StudioSessionHeartbeat,
     StudioSessionView,
     TrackApprovalRequest,
@@ -60,6 +61,7 @@ from app.services.playout import cancel_queue_entry, enqueue, queue_view
 from app.services.studio import (
     StudioSessionError,
     close_studio_session,
+    create_monitor_token,
     create_publish_token,
     get_studio_state,
     heartbeat_studio_session,
@@ -165,6 +167,22 @@ async def create_studio_session(
             whip_url="/studio-webrtc/studio-mic/whip",
             expires_at=expires_at,
         )
+
+
+@router.post("/studio/monitor-token", response_model=StudioMonitorTokenView)
+async def create_studio_monitor_token(
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+) -> StudioMonitorTokenView:
+    token, expires_at = create_monitor_token(
+        request.app.state.settings,
+        subject=identity.subject,
+    )
+    return StudioMonitorTokenView(
+        token=token,
+        whep_url="/studio-webrtc/studio-program/whep",
+        expires_at=expires_at,
+    )
 
 
 @router.post(

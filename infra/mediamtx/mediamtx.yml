@@ -35,3 +35,8 @@ paths:
     source: publisher
     overridePublisher: false
     maxReaders: 2
+  studio-program:
+    # Liquidsoap sends the post-duck music-only cue over the private playout
+    # network. This UDP listener is not published on the Docker host.
+    source: udp+mpegts://172.29.30.2:10000
+    maxReaders: 2

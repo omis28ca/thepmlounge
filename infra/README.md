@@ -15,7 +15,7 @@ requires an exact confirmation value.
   local SSD space for the rolling playout cache.
 - Reliable outbound HTTPS, working DNS, synchronized system time, and TCP ports
   80, 443, and 8189 plus UDP port 8189 reachable from the internet. Port 8189 is
-  the WebRTC media path for the browser microphone.
+  the WebRTC media path for the browser microphone and private Studio monitor.
 - DNS records for the public, admin, auth, and uploads hostnames pointing to the
   server.
 - An SMTP account that can send the first MFA enrollment notification.
@@ -87,17 +87,19 @@ docker compose logs --tail=200 api ingestion-worker authelia oauth2-proxy caddy
 The Caddyfile is baked into the Caddy image so `--build` applies security-policy
 changes instead of leaving the running process on an older bind-mounted copy.
 After every deployment, verify that the protected Studio origin permits its own
-microphone:
+microphone and output-device chooser:
 
 ```bash
+docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
 curl -sSI "https://${ADMIN_DOMAIN}/admin" \
   | grep -i '^permissions-policy:'
 ```
 
-The result must include `microphone=(self)`. A result containing
-`microphone=()` blocks Chrome before it can display an Allow/Block prompt. If an
-older installation is still using the former bind mount, rebuild and recreate
-Caddy once with `docker compose up -d --build --force-recreate caddy`.
+The result must include both `microphone=(self)` and `speaker-selection=(self)`.
+A result containing `microphone=()` blocks Chrome before it can display an
+Allow/Block prompt. If an older installation is still using the former bind
+mount, rebuild and recreate Caddy once with
+`docker compose up -d --build --force-recreate caddy`.
 
 Then:
 
@@ -147,14 +149,20 @@ Listen through an SSH tunnel or from the server itself at
 - automatic selection of the preferred microphone, plus clear fallback to the
   system default when it is absent;
 - the configurable hotkey while the studio tab is focused;
+- the private Hear live music monitor starts only after a click, follows the
+  current song with low latency, and never includes the DJ's own microphone;
+- the preferred headphone/output device is remembered when the browser supports
+  output selection, with a clear system-default fallback otherwise;
 - fast music ducking under speech and a smooth return to the exact prior level;
 - music returning automatically after unplugging the mic, closing the tab,
   stopping network access, or allowing the session lease to expire.
 
-Use headphones for announcements so the microphone does not capture the public
-player. The public player is delayed and must not be used as a live cue; use the
-Studio's Now/Next display and progress indicator. A mic level meter is provided,
-but the operator does not need to preview or approve audio before broadcast.
+Use headphones for announcements so the microphone does not capture the cue.
+The public player is delayed and must not be used as a live cue; use the Studio's
+private Hear live music monitor. That mix-minus feed contains the post-duck music
+bed but not the DJ's own microphone, avoiding delayed voice feedback. A mic level
+meter is provided, but the operator does not need to preview or approve audio
+before broadcast.
 
 Stop the rehearsal profile before production:
 
@@ -184,11 +192,14 @@ before the scheduled cutover:
    docker compose --profile production-stream up -d --build
    docker compose --profile production-stream ps
    docker compose logs --tail=200 liquidsoap-production \
-     playout-controller-production mediamtx
+      playout-controller-production mediamtx
    ```
 
 6. Verify the unchanged public stream URL from a separate network, then verify
-   the public web player, metadata, Play Next, and one controlled Play Now.
+   the public web player, metadata, Add to loop, and one controlled Play Now.
+7. On the authenticated admin hostname, start Hear live music with headphones.
+   Confirm the cue follows playout and ducking, contains no delayed microphone,
+   and stopping/restarting MediaMTX does not interrupt the public MP3 output.
 
 The Liquidsoap entrypoint validates the approved Radioca.st host, source port,
 protocol, mount, and production confirmation. A shared file lock also prevents
