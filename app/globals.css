@@ -1229,6 +1229,59 @@ select:focus-visible {
   opacity: 0.45;
 }
 
+.studio-mic-permission-help {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid rgba(212, 166, 74, 0.24);
+  border-radius: 5px;
+  background: rgba(212, 166, 74, 0.06);
+}
+
+.studio-mic-permission-help div,
+.studio-mic-permission-help strong,
+.studio-mic-permission-help span {
+  display: block;
+}
+
+.studio-mic-permission-help strong {
+  color: var(--cream);
+  font-size: 0.65rem;
+}
+
+.studio-mic-permission-help span {
+  margin-top: 0.2rem;
+  color: rgba(245, 241, 232, 0.48);
+  font-size: 0.57rem;
+}
+
+.studio-mic-permission-help button {
+  min-height: 42px;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--gold);
+  border-radius: 4px;
+  background: var(--gold);
+  color: #0a0805;
+  cursor: pointer;
+  font-size: 0.62rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.studio-mic-settings-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid rgba(237, 88, 77, 0.46);
+  border-radius: 4px;
+  background: rgba(179, 41, 35, 0.12);
+  color: #ffb0a8;
+  font-size: 0.62rem;
+}
+
 .console-intro {
   display: flex;
   gap: 2rem;
@@ -2391,6 +2444,11 @@ select:focus-visible {
 
   .studio-mic-settings-actions button {
     flex: 1;
+  }
+
+  .studio-mic-permission-help {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .live-control-grid {

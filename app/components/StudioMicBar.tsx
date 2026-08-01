@@ -68,6 +68,27 @@ function inputDevices(devices: MediaDeviceInfo[]) {
   return devices.filter((device) => device.kind === "audioinput");
 }
 
+function isInteractiveTarget(target: EventTarget | null) {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      ["BUTTON", "INPUT", "SELECT", "TEXTAREA"].includes(target.tagName))
+  );
+}
+
+async function microphonePermissionState() {
+  if (!navigator.permissions?.query) return null;
+  try {
+    const permission = await navigator.permissions.query({
+      name: "microphone" as PermissionName,
+    });
+    return permission.state;
+  } catch {
+    // Safari and older browsers can use getUserMedia without exposing this query.
+    return null;
+  }
+}
+
 function canonicalHotkey(event: KeyboardEvent) {
   if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return null;
   const parts: string[] = [];
@@ -90,7 +111,7 @@ function hotkeyLabel(value: string) {
 function microphoneError(error: unknown) {
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError" || error.name === "SecurityError") {
-      return "Allow microphone access in the browser, then try again.";
+      return "Chrome blocked the microphone. Open the site controls beside the address, set Microphone to Allow, then try again.";
     }
     if (error.name === "NotFoundError" || error.name === "OverconstrainedError") {
       return "The preferred microphone is not connected.";
@@ -121,6 +142,7 @@ export function StudioMicBar({
   const [level, setLevel] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [settingsError, setSettingsError] = useState("");
   const [recordingHotkey, setRecordingHotkey] = useState(false);
   const [draftHotkey, setDraftHotkey] = useState("Control+Shift+KeyM");
 
@@ -230,6 +252,11 @@ export function StudioMicBar({
 
   const connectMicrophone = useCallback(
     async (requestedDeviceId: string, allowFallback: boolean) => {
+      if (!window.isSecureContext) {
+        setStatus("unsupported");
+        setMessage("Microphone access requires the Studio to use a secure HTTPS address.");
+        return;
+      }
       if (!navigator.mediaDevices?.getUserMedia) {
         setStatus("unsupported");
         setMessage("Use a current Chrome, Edge, Firefox, or Safari browser.");
@@ -242,7 +269,8 @@ export function StudioMicBar({
       connectSequenceRef.current = sequence;
       void closeBackendSession(previousSession);
       setStatus("connecting");
-      setMessage("Connecting the microphone to the station…");
+      setMessage("Waiting for microphone permission…");
+      setSettingsError("");
 
       let stream: MediaStream;
       let usedFallback = false;
@@ -284,6 +312,7 @@ export function StudioMicBar({
         return;
       }
       streamRef.current = stream;
+      setMessage("Microphone allowed. Connecting to the station…");
       const track = stream.getAudioTracks()[0];
       const actualDeviceId = track.getSettings().deviceId ?? "";
       activeDeviceIdRef.current = actualDeviceId;
@@ -435,7 +464,31 @@ export function StudioMicBar({
         if (!mountedRef.current) return;
         setConfig(loaded);
         setDraftHotkey(loaded.mic_hotkey);
-        await connectMicrophone(loaded.preferred_mic_device_id ?? "", true);
+        setSelectedDeviceId(loaded.preferred_mic_device_id ?? "");
+        await refreshDevices();
+
+        if (!window.isSecureContext) {
+          setStatus("unsupported");
+          setMessage("Microphone access requires the Studio to use a secure HTTPS address.");
+          return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setStatus("unsupported");
+          setMessage("Use a current Chrome, Edge, Firefox, or Safari browser.");
+          return;
+        }
+
+        const permission = await microphonePermissionState();
+        if (permission === "granted") {
+          await connectMicrophone(loaded.preferred_mic_device_id ?? "", true);
+        } else {
+          setStatus("permission");
+          setMessage(
+            permission === "denied"
+              ? "Chrome has blocked this site's microphone. Change it to Allow in site controls."
+              : "Click Prepare microphone. Chrome will ask for permission, then the microphone list will appear.",
+          );
+        }
       } catch (error) {
         if (mountedRef.current) {
           setStatus("error");
@@ -451,7 +504,7 @@ export function StudioMicBar({
       stopLocalResources();
       void closeBackendSession(sessionId);
     };
-  }, [closeBackendSession, connectMicrophone, stopLocalResources]);
+  }, [closeBackendSession, connectMicrophone, refreshDevices, stopLocalResources]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -465,6 +518,7 @@ export function StudioMicBar({
         setRecordingHotkey(false);
         return;
       }
+      if (isInteractiveTarget(event.target)) return;
       if (hotkey === config.mic_hotkey) {
         event.preventDefault();
         event.stopPropagation();
@@ -496,13 +550,19 @@ export function StudioMicBar({
 
   const saveSettings = useCallback(async () => {
     setSaving(true);
+    setSettingsError("");
     const selected = devices.find((device) => device.deviceId === selectedDeviceId);
+    const selectedLabel =
+      selected?.label ||
+      (selectedDeviceId === config.preferred_mic_device_id
+        ? config.preferred_mic_label
+        : null);
     try {
       const response = await studioRequest("/admin/studio/config", {
         method: "PUT",
         body: JSON.stringify({
           preferred_mic_device_id: selectedDeviceId || null,
-          preferred_mic_label: selected?.label || null,
+          preferred_mic_label: selectedLabel,
           mic_hotkey: draftHotkey,
         }),
       });
@@ -518,11 +578,16 @@ export function StudioMicBar({
         await connectMicrophone(selectedDeviceId, false);
       }
     } catch (error) {
-      setMessage(microphoneError(error));
+      setSettingsError(microphoneError(error));
     } finally {
       setSaving(false);
     }
-  }, [connectMicrophone, devices, draftHotkey, selectedDeviceId, status]);
+  }, [config, connectMicrophone, devices, draftHotkey, selectedDeviceId, status]);
+
+  const selectableDevices = useMemo(
+    () => devices.filter((device) => device.deviceId && device.label),
+    [devices],
+  );
 
   const statusCopy = useMemo(() => {
     if (status === "live") return "MIC LIVE";
@@ -582,7 +647,11 @@ export function StudioMicBar({
         <button
           className="studio-mic-settings-button"
           type="button"
-          onClick={() => setSettingsOpen((open) => !open)}
+          onClick={() => {
+            setSettingsError("");
+            setSettingsOpen((open) => !open);
+            void refreshDevices();
+          }}
           aria-expanded={settingsOpen}
         >
           Microphone settings
@@ -614,7 +683,7 @@ export function StudioMicBar({
                     {config.preferred_mic_label || "Preferred microphone"} — unavailable
                   </option>
                 )}
-              {devices.map((device, index) => (
+              {selectableDevices.map((device, index) => (
                 <option key={device.deviceId || `device-${index}`} value={device.deviceId}>
                   {device.label || `Microphone ${index + 1}`}
                 </option>
@@ -647,6 +716,32 @@ export function StudioMicBar({
               {saving ? "Saving…" : "Save settings"}
             </button>
           </div>
+          {status === "permission" && (
+            <div className="studio-mic-permission-help">
+              <div>
+                <strong>Allow the Studio to see your microphones</strong>
+                <span>
+                  Chrome shows only System default until microphone permission is allowed.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void connectMicrophone(
+                    config.preferred_mic_device_id ?? selectedDeviceId,
+                    true,
+                  )
+                }
+              >
+                Allow microphone access
+              </button>
+            </div>
+          )}
+          {settingsError && (
+            <p className="studio-mic-settings-error" role="alert">
+              {settingsError}
+            </p>
+          )}
         </div>
       )}
     </section>

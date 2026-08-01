@@ -39,11 +39,12 @@ async def test_studio_preferences_session_media_auth_and_playout_fail_safe() -> 
             json={
                 "preferred_mic_device_id": "browser-device-id",
                 "preferred_mic_label": "  DJ's USB   microphone  ",
-                "mic_hotkey": "Control+Shift+KeyM",
+                "mic_hotkey": "Space",
             },
         )
         assert saved.status_code == 200
         assert saved.json()["preferred_mic_label"] == "DJ's USB microphone"
+        assert saved.json()["mic_hotkey"] == "Space"
 
         created = await client.post("/api/admin/studio/session")
         assert created.status_code == 201

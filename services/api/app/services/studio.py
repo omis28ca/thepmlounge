@@ -71,8 +71,17 @@ def validate_hotkey(value: str) -> str:
     ]
     if len(key_parts) != 1:
         raise ValueError("microphone hotkey must contain exactly one key")
-    if len(parts) == 1 and key_parts[0] not in {"F8", "F9", "F10", "F11", "F12"}:
-        raise ValueError("microphone hotkey must use a modifier or an F8-F12 key")
+    if len(parts) == 1 and key_parts[0] not in {
+        "Space",
+        "F8",
+        "F9",
+        "F10",
+        "F11",
+        "F12",
+    }:
+        raise ValueError(
+            "microphone hotkey must use Space, a modifier, or an F8-F12 key"
+        )
     return value
 
 
