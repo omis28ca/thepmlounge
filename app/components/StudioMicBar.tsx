@@ -28,6 +28,7 @@ type MicStatus =
   | "ready"
   | "live"
   | "permission"
+  | "policy"
   | "error"
   | "unsupported";
 
@@ -74,6 +75,19 @@ function isInteractiveTarget(target: EventTarget | null) {
     (target.isContentEditable ||
       ["BUTTON", "INPUT", "SELECT", "TEXTAREA"].includes(target.tagName))
   );
+}
+
+type BrowserPermissionsPolicy = {
+  allowsFeature: (feature: string) => boolean;
+};
+
+function serverAllowsMicrophone() {
+  const policyDocument = document as Document & {
+    permissionsPolicy?: BrowserPermissionsPolicy;
+    featurePolicy?: BrowserPermissionsPolicy;
+  };
+  const policy = policyDocument.permissionsPolicy ?? policyDocument.featurePolicy;
+  return policy ? policy.allowsFeature("microphone") : null;
 }
 
 async function microphonePermissionState() {
@@ -255,6 +269,13 @@ export function StudioMicBar({
       if (!window.isSecureContext) {
         setStatus("unsupported");
         setMessage("Microphone access requires the Studio to use a secure HTTPS address.");
+        return;
+      }
+      if (serverAllowsMicrophone() === false) {
+        setStatus("policy");
+        setMessage(
+          "The station server is blocking microphone access. Ask the station administrator to reload its web configuration.",
+        );
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -472,6 +493,13 @@ export function StudioMicBar({
           setMessage("Microphone access requires the Studio to use a secure HTTPS address.");
           return;
         }
+        if (serverAllowsMicrophone() === false) {
+          setStatus("policy");
+          setMessage(
+            "The station server is blocking microphone access. Ask the station administrator to reload its web configuration.",
+          );
+          return;
+        }
         if (!navigator.mediaDevices?.getUserMedia) {
           setStatus("unsupported");
           setMessage("Use a current Chrome, Edge, Firefox, or Safari browser.");
@@ -593,13 +621,16 @@ export function StudioMicBar({
     if (status === "live") return "MIC LIVE";
     if (status === "ready") return "MIC READY";
     if (status === "connecting" || status === "loading") return "CONNECTING";
+    if (status === "policy") return "SERVER BLOCKED";
     if (status === "unsupported") return "NOT SUPPORTED";
     return "MIC NEEDS ATTENTION";
   }, [status]);
   const canToggle = ["ready", "live", "permission", "error"].includes(status);
 
   return (
-    <section className={`studio-mic-bar ${status === "live" ? "mic-is-live" : ""}`}>
+    <section
+      className={`studio-mic-bar ${status === "live" ? "mic-is-live" : ""} ${status === "policy" ? "mic-policy-blocked" : ""}`}
+    >
       <div className="studio-mic-program">
         <span className="studio-mic-kicker">Browser Live Studio</span>
         <div className="studio-program-line">
@@ -641,6 +672,8 @@ export function StudioMicBar({
             ? "End microphone"
             : status === "ready"
               ? "Start microphone"
+              : status === "policy"
+                ? "Microphone blocked"
               : "Prepare microphone"}
         </button>
         <kbd>{hotkeyLabel(config.mic_hotkey)}</kbd>
@@ -735,6 +768,17 @@ export function StudioMicBar({
               >
                 Allow microphone access
               </button>
+            </div>
+          )}
+          {status === "policy" && (
+            <div className="studio-mic-permission-help server-policy" role="alert">
+              <div>
+                <strong>Station setup is blocking the microphone</strong>
+                <span>
+                  Ask the person managing the station to reload its web configuration,
+                  then refresh this page.
+                </span>
+              </div>
             </div>
           )}
           {settingsError && (

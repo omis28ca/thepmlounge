@@ -84,6 +84,21 @@ docker compose ps
 docker compose logs --tail=200 api ingestion-worker authelia oauth2-proxy caddy
 ```
 
+The Caddyfile is baked into the Caddy image so `--build` applies security-policy
+changes instead of leaving the running process on an older bind-mounted copy.
+After every deployment, verify that the protected Studio origin permits its own
+microphone:
+
+```bash
+curl -sSI "https://${ADMIN_DOMAIN}/admin" \
+  | grep -i '^permissions-policy:'
+```
+
+The result must include `microphone=(self)`. A result containing
+`microphone=()` blocks Chrome before it can display an Allow/Block prompt. If an
+older installation is still using the former bind mount, rebuild and recreate
+Caddy once with `docker compose up -d --build --force-recreate caddy`.
+
 Then:
 
 1. Open the admin hostname and sign in as the one configured owner.

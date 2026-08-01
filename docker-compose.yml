@@ -60,7 +60,9 @@ x-controller-environment: &controller-environment
 services:
   caddy:
     <<: *service-security
-    image: caddy:2.11.4-alpine
+    build:
+      context: ./infra/caddy
+      dockerfile: Dockerfile
     environment:
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-zoomblackmagic.com}
@@ -73,7 +75,6 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:

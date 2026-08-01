@@ -966,6 +966,10 @@ select:focus-visible {
     0 0 30px rgba(179, 41, 35, 0.12);
 }
 
+.studio-mic-bar.mic-policy-blocked {
+  border-color: rgba(237, 88, 77, 0.56);
+}
+
 .studio-mic-kicker {
   color: var(--gold);
   font-size: 0.55rem;
@@ -1269,6 +1273,15 @@ select:focus-visible {
   font-size: 0.62rem;
   font-weight: 800;
   white-space: nowrap;
+}
+
+.studio-mic-permission-help.server-policy {
+  border-color: rgba(237, 88, 77, 0.46);
+  background: rgba(179, 41, 35, 0.12);
+}
+
+.studio-mic-permission-help.server-policy strong {
+  color: #ffb0a8;
 }
 
 .studio-mic-settings-error {

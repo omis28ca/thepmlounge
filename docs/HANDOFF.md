@@ -25,7 +25,8 @@ Never copy secrets into the repository.
 1. Keep SAM Broadcaster connected to the live mount.
 2. Start the base stack and complete database migrations.
 3. Sign in through the admin hostname, enroll two independent second-factor
-   methods, and verify logout and recovery.
+   methods, and verify logout and recovery. Confirm the admin response's
+   `Permissions-Policy` contains `microphone=(self)` before testing the Studio.
 4. Upload a small representative batch, including two identical files and one
    intentionally invalid file. Confirm every valid song appears in the library
    without a review step and the invalid file cannot enter the loop.
