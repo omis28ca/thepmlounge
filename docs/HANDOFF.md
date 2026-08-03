@@ -1,19 +1,17 @@
 # Deployment handoff
 
 The application is prepared for a Linux host with Docker Compose. No live
-system, DNS record, Radioca.st source session or existing SAM Broadcaster
-installation has been changed from this workspace.
+system, DNS record, or existing SAM Broadcaster installation has been changed
+from this workspace. Playout streams to a self-hosted Icecast service on the
+same host rather than a third-party provider.
 
 ## Information the deployer must supply
 
-- DNS control for the public, admin, auth and upload hostnames
+- DNS control for the public, admin, auth, upload and stream hostnames
 - a working SMTP account for MFA enrollment notifications
-- the exact Radioca.st source port, protocol, username and source password;
-  verify TLS support and prefer HTTPS; keep the source host set to
-  `falcon.shoutca.st` (the public listener host is not a source endpoint)
 - an owner username, display name and email
 - one newly generated owner password hash
-- random database, MinIO, session, OIDC and playout secrets
+- random database, MinIO, session, OIDC, playout and Icecast source/admin secrets
 - unrelated Live Studio publisher-token and internal MediaMTX reader secrets
 - optional AcoustID and AudD credentials
 - backup destinations for PostgreSQL, MinIO and authentication material
@@ -46,9 +44,10 @@ Never copy secrets into the repository.
 8. Back up PostgreSQL, MinIO and authentication state, then perform a restore
    rehearsal.
 9. Schedule a short cutover window. Stop SAM's source connection first.
-10. Start only the guarded `production-stream` profile and verify the unchanged
-    public URL from an external network. Confirm the provider stats URL reports
-    `STREAMSTATUS=1`; the public API intentionally remains offline otherwise.
+10. Start only the guarded `production-stream` profile and verify the new
+    `https://STREAM_DOMAIN/stream` URL from an external network. Confirm
+    `https://STREAM_DOMAIN/status-json.xsl` lists an active source; the public
+    API intentionally remains offline otherwise.
 
 ## Rollback
 

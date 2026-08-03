@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const STREAM_URL =
   process.env.NEXT_PUBLIC_STREAM_URL ??
-  "https://zoombla1-gecko.radioca.st/stream";
+  "https://stream.zoomblackmagic.com/stream";
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 type StationStatus = {

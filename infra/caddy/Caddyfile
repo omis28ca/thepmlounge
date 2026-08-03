@@ -99,7 +99,10 @@
 			header_up X-Forwarded-Host {host}
 			header_up X-Forwarded-Proto {scheme}
 			header_up X-Forwarded-Uri {uri}
-			copy_headers X-Auth-Request-User>X-Authenticated-User X-Auth-Request-Groups>X-Authenticated-Groups
+			# X-Auth-Request-User carries the opaque OIDC "sub", not a usable
+			# identity (OAUTH2_PROXY_OIDC_USER_ID_CLAIM isn't a real oauth2-proxy
+			# flag); Preferred-Username is what actually holds the username claim.
+			copy_headers X-Auth-Request-Preferred-Username>X-Authenticated-User X-Auth-Request-Groups>X-Authenticated-Groups
 
 			@unauthorized status 401
 			handle_response @unauthorized {
@@ -150,6 +153,18 @@
 		# Authorization while still discarding all client-supplied identity.
 		import strip_untrusted_identity_keep_authorization
 		reverse_proxy authelia:9091
+	}
+}
+
+{$STREAM_DOMAIN} {
+	import public_security_headers
+
+	@admin_ui path /admin /admin/*
+	respond @admin_ui 404
+
+	handle {
+		import strip_untrusted_identity
+		reverse_proxy icecast-production:8000
 	}
 }
 

@@ -1,9 +1,10 @@
 # Infrastructure runbook
 
 This stack is intended for one Linux host running Docker Engine with the
-Compose plugin. It keeps the public listener URL at
-`https://zoombla1-gecko.radioca.st/stream`; only the source feeding that mount
-changes during the final cutover.
+Compose plugin. Playout streams to a self-hosted Icecast service on this same
+host; the public listener URL is `https://STREAM_DOMAIN/stream` (default
+`https://stream.zoomblackmagic.com/stream`), which requires its own DNS record
+pointing at this host so Caddy can obtain a TLS certificate for it.
 
 No production stream starts with a normal `docker compose up`. Development and
 production playout are separate opt-in profiles, and production additionally
@@ -173,17 +174,23 @@ docker compose --profile development-stream stop \
 
 ## Production cutover
 
-Keep SAM Broadcaster feeding the live mount throughout preparation. Immediately
-before the scheduled cutover:
+The public stream moves from any prior third-party provider to this host's own
+Icecast service, so the public listener URL changes to
+`https://STREAM_DOMAIN/stream`. Update any station directory listings, embeds,
+or bookmarks that pointed at the old URL — it stops working once the old
+provider connection is torn down. Immediately before the scheduled cutover:
 
 1. Confirm backups and the restore rehearsal.
-2. Set the real `RADIOCAST_PORT`, `RADIOCAST_USER`,
-   `RADIOCAST_PASSWORD`, and `RADIOCAST_MOUNT`.
-3. Stop SAM's source connection and verify it has disconnected.
+2. Set `STREAM_DOMAIN` and create its DNS record pointing at this host. Set
+   real values for `ICECAST_SOURCE_PASSWORD`, `ICECAST_RELAY_PASSWORD`, and
+   `ICECAST_ADMIN_PASSWORD`.
+3. If a prior source (e.g. SAM Broadcaster) is still feeding a third-party
+   provider, stop it and verify it has disconnected before retiring that
+   provider account.
 4. Set this exact, case-sensitive value:
 
    ```dotenv
-   PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_RADIOCAST
+   PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_ICECAST
    ```
 
 5. Start only the production profile:
@@ -191,30 +198,25 @@ before the scheduled cutover:
    ```bash
    docker compose --profile production-stream up -d --build
    docker compose --profile production-stream ps
-   docker compose logs --tail=200 liquidsoap-production \
+   docker compose logs --tail=200 icecast-production liquidsoap-production \
       playout-controller-production mediamtx
    ```
 
-6. Verify the unchanged public stream URL from a separate network, then verify
+6. Verify the new public stream URL from a separate network, then verify
    the public web player, metadata, Add to loop, and one controlled Play Now.
 7. On the authenticated admin hostname, start Hear live music with headphones.
    Confirm the cue follows playout and ducking, contains no delayed microphone,
    and stopping/restarting MediaMTX does not interrupt the public MP3 output.
 
-The Liquidsoap entrypoint validates the approved Radioca.st host, source port,
-protocol, mount, and production confirmation. A shared file lock also prevents
-the development and production Liquidsoap services from owning the output at
-the same time.
-
-Verify the source protocol in the provider control panel and use `https`
-whenever it is available. Plain `http` exposes the source credential and audio
-to the network; if Radioca.st confirms that its assigned source port has no TLS
-option, record that deployment decision and set
-`ALLOW_PLAINTEXT_SOURCE=RADIOCAST_REQUIRES_HTTP`. Without that separate
-acknowledgement, the production output refuses to start over plaintext.
+The Liquidsoap entrypoint validates the approved icecast-production host,
+mount, and production confirmation. A shared file lock also prevents the
+development and production Liquidsoap services from owning the output at the
+same time. Icecast's own `/admin` web UI is blocked at Caddy for
+`STREAM_DOMAIN`; manage it with `docker compose exec` or its admin port
+directly on the host if ever needed.
 
 To roll back, stop the production controller and Liquidsoap before reconnecting
-SAM:
+the prior source:
 
 ```bash
 docker compose --profile production-stream stop \

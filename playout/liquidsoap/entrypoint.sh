@@ -73,21 +73,16 @@ case "$STREAM_MODE" in
     fi
     ;;
   production)
-    if [ "${PRODUCTION_STREAM_CONFIRM:-}" != "BROADCAST_TO_RADIOCAST" ]; then
-      echo "fatal: production output requires PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_RADIOCAST" >&2
+    if [ "${PRODUCTION_STREAM_CONFIRM:-}" != "BROADCAST_TO_ICECAST" ]; then
+      echo "fatal: production output requires PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_ICECAST" >&2
       exit 78
     fi
-    if [ "$STREAM_OUTPUT_HOST" != "falcon.shoutca.st" ]; then
-      echo "fatal: production output host is not the approved Radioca.st source host" >&2
+    if [ "$STREAM_OUTPUT_HOST" != "icecast-production" ]; then
+      echo "fatal: production output host is not the local icecast-production service" >&2
       exit 78
     fi
     if [ "$STREAM_OUTPUT_MOUNT" != "/stream" ]; then
       echo "fatal: production output mount must remain /stream" >&2
-      exit 78
-    fi
-    if [ "$STREAM_OUTPUT_PROTOCOL" = "http" ] &&
-      [ "${ALLOW_PLAINTEXT_SOURCE:-}" != "RADIOCAST_REQUIRES_HTTP" ]; then
-      echo "fatal: plaintext source output requires ALLOW_PLAINTEXT_SOURCE=RADIOCAST_REQUIRES_HTTP" >&2
       exit 78
     fi
     ;;

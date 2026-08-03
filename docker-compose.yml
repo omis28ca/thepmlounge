@@ -24,7 +24,7 @@ x-api-environment: &api-environment
   PLAYOUT_API_TOKEN: ${PLAYOUT_API_TOKEN:?Set a 32+ character PLAYOUT_API_TOKEN}
   PLAYOUT_CLAIM_LEASE_SECONDS: "${PLAYOUT_CLAIM_LEASE_SECONDS:-90}"
   CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
-  PUBLIC_STREAM_URL: ${PUBLIC_STREAM_URL:-https://zoombla1-gecko.radioca.st/stream}
+  PUBLIC_STREAM_URL: ${PUBLIC_STREAM_URL:-https://${STREAM_DOMAIN:-stream.zoomblackmagic.com}/stream}
   AUTO_ADD_READY_TRACKS: "${AUTO_ADD_READY_TRACKS:-false}"
   LOUDNESS_TARGET_LUFS: ${LOUDNESS_TARGET_LUFS:--14}
   TRUE_PEAK_TARGET_DBFS: ${TRUE_PEAK_TARGET_DBFS:--1}
@@ -71,6 +71,7 @@ services:
       ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
       AUTH_DOMAIN: ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
       UPLOADS_DOMAIN: ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
+      STREAM_DOMAIN: ${STREAM_DOMAIN:-stream.zoomblackmagic.com}
       S3_BUCKET: ${S3_BUCKET:-zoom-media}
     ports:
       - "80:80"
@@ -88,6 +89,7 @@ services:
           - ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
           - ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
           - ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
+          - ${STREAM_DOMAIN:-stream.zoomblackmagic.com}
     depends_on:
       web:
         condition: service_healthy
@@ -114,7 +116,8 @@ services:
     expose:
       - "3000"
     networks:
-      - app
+      app:
+        ipv4_address: 172.29.10.10
     healthcheck:
       test:
         [
@@ -185,6 +188,11 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=4g,mode=1777
+    # This service runs a background job loop, not the FastAPI app, so it never
+    # listens on 8000 — without this it inherits and fails the API image's
+    # HEALTHCHECK, which probes that port.
+    healthcheck:
+      disable: true
 
   postgres:
     <<: *service-security
@@ -221,8 +229,9 @@ services:
     volumes:
       - minio_data:/data
     networks:
-      - app
-      - data
+      app:
+        ipv4_address: 172.29.10.11
+      data:
     healthcheck:
       test:
         [
@@ -327,8 +336,9 @@ services:
     expose:
       - "9091"
     networks:
-      - app
-      - data
+      app:
+        ipv4_address: 172.29.10.13
+      data:
     depends_on:
       postgres:
         condition: service_healthy
@@ -340,10 +350,11 @@ services:
       test:
         [
           "CMD",
-          "authelia",
-          "healthcheck",
-          "--config",
-          "/config/configuration.yml",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:9091/api/health",
         ]
       interval: 20s
       timeout: 5s
@@ -364,7 +375,6 @@ services:
       OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
       OAUTH2_PROXY_OIDC_GROUPS_CLAIM: groups
       OAUTH2_PROXY_OIDC_EMAIL_CLAIM: email
-      OAUTH2_PROXY_OIDC_USER_ID_CLAIM: preferred_username
       OAUTH2_PROXY_INSECURE_OIDC_SKIP_NONCE: "false"
       OAUTH2_PROXY_ALLOWED_GROUPS: zbm-admin
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
@@ -394,8 +404,9 @@ services:
     expose:
       - "4180"
     networks:
-      - app
-      - data
+      app:
+        ipv4_address: 172.29.10.12
+      data:
     depends_on:
       authelia:
         condition: service_healthy
@@ -419,6 +430,7 @@ services:
       - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
     networks:
       app:
+        ipv4_address: 172.29.10.14
       playout:
         ipv4_address: 172.29.30.2
     depends_on:
@@ -439,6 +451,31 @@ services:
       - ./playout/init-playout.sh:/bootstrap/init-playout.sh:ro
       - playout_state:/var/lib/zoom-radio
       - playout_runtime:/run/zbm-playout
+
+  icecast-production:
+    <<: *service-security
+    image: libretime/icecast:2.5.0-alpine
+    profiles: ["production-stream"]
+    environment:
+      ICECAST_SOURCE_PASSWORD: ${ICECAST_SOURCE_PASSWORD:?Set ICECAST_SOURCE_PASSWORD}
+      ICECAST_RELAY_PASSWORD: ${ICECAST_RELAY_PASSWORD:?Set ICECAST_RELAY_PASSWORD}
+      ICECAST_ADMIN_USERNAME: ${ICECAST_ADMIN_USERNAME:-admin}
+      ICECAST_ADMIN_PASSWORD: ${ICECAST_ADMIN_PASSWORD:?Set ICECAST_ADMIN_PASSWORD}
+      ICECAST_ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
+      ICECAST_LOCATION: ${STATION_NAME:-Zoom Black Magic}
+      ICECAST_HOSTNAME: ${STREAM_DOMAIN:-stream.zoomblackmagic.com}
+    expose:
+      - "8000"
+    networks:
+      app:
+        ipv4_address: 172.29.10.17
+      playout:
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/status-json.xsl"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   icecast-dev:
     image: libretime/icecast:2.5.0-alpine
@@ -521,9 +558,10 @@ services:
       - playout_state:/var/lib/zoom-radio
       - playout_runtime:/run/zbm-playout
     networks:
-      - app
-      - data
-      - playout
+      app:
+        ipv4_address: 172.29.10.15
+      data:
+      playout:
     depends_on:
       api:
         condition: service_healthy
@@ -557,13 +595,12 @@ services:
     environment:
       STREAM_MODE: production
       PRODUCTION_STREAM_CONFIRM: ${PRODUCTION_STREAM_CONFIRM:-}
-      STREAM_OUTPUT_HOST: ${RADIOCAST_HOST:-falcon.shoutca.st}
-      STREAM_OUTPUT_PORT: "${RADIOCAST_PORT:-0}"
-      STREAM_OUTPUT_PROTOCOL: ${RADIOCAST_PROTOCOL:?Set the verified Radioca source protocol}
-      ALLOW_PLAINTEXT_SOURCE: ${ALLOW_PLAINTEXT_SOURCE:-}
-      STREAM_OUTPUT_USER: ${RADIOCAST_USER:-source}
-      STREAM_OUTPUT_PASSWORD: "${RADIOCAST_PASSWORD:-}"
-      STREAM_OUTPUT_MOUNT: ${RADIOCAST_MOUNT:-/stream}
+      STREAM_OUTPUT_HOST: icecast-production
+      STREAM_OUTPUT_PORT: "8000"
+      STREAM_OUTPUT_PROTOCOL: http
+      STREAM_OUTPUT_USER: source
+      STREAM_OUTPUT_PASSWORD: ${ICECAST_SOURCE_PASSWORD:?Set ICECAST_SOURCE_PASSWORD}
+      STREAM_OUTPUT_MOUNT: /stream
       CROSSFADE_SECONDS: ${CROSSFADE_SECONDS:-4}
       STREAM_BITRATE_KBPS: ${STREAM_BITRATE_KBPS:-192}
       STATION_NAME: ${STATION_NAME:-Zoom Black Magic}
@@ -580,6 +617,8 @@ services:
     depends_on:
       playout-init:
         condition: service_completed_successfully
+      icecast-production:
+        condition: service_healthy
       mediamtx:
         condition: service_started
     healthcheck:
@@ -600,14 +639,15 @@ services:
       <<: *controller-environment
       STREAM_MODE: production
       PRODUCTION_STREAM_CONFIRM: ${PRODUCTION_STREAM_CONFIRM:-}
-      EXTERNAL_STREAM_HEALTH_URL: ${RADIOCAST_HEALTH_URL:-https://zoombla1-gecko.radioca.st/stats?sid=1}
+      EXTERNAL_STREAM_HEALTH_URL: ${EXTERNAL_STREAM_HEALTH_URL:-https://${STREAM_DOMAIN:-stream.zoomblackmagic.com}/status-json.xsl}
     volumes:
       - playout_state:/var/lib/zoom-radio
       - playout_runtime:/run/zbm-playout
     networks:
-      - app
-      - data
-      - playout
+      app:
+        ipv4_address: 172.29.10.16
+      data:
+      playout:
     depends_on:
       api:
         condition: service_healthy

@@ -1,13 +1,14 @@
 # Zoom Black Magic architecture
 
-This repository replaces the SAM Broadcaster automation layer while preserving
-the public MP3 mount:
+This repository replaces the SAM Broadcaster automation layer and streams to a
+self-hosted Icecast service on the same host rather than a third-party
+provider, at:
 
-`https://zoombla1-gecko.radioca.st/stream`
+`https://STREAM_DOMAIN/stream`
 
-The public site and player are part of the repository, but the listening URL is
-not changed. Production source credentials are available only to the
-production-profile Liquidsoap container.
+The public site, player, and stream all run from this repository. Production
+source credentials are available only to the production-profile Liquidsoap and
+Icecast containers.
 
 ```mermaid
 flowchart LR
@@ -117,7 +118,7 @@ object store is briefly unavailable.
 
 The development profile can publish only to its loopback-only Icecast service.
 The production profile requires both an explicit profile and
-`PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_RADIOCAST`; a shared file lock prevents
+`PRODUCTION_STREAM_CONFIRM=BROADCAST_TO_ICECAST`; a shared file lock prevents
 the development and production outputs from running together.
 
 The controller also polls the server-authoritative studio lease. A lost browser,

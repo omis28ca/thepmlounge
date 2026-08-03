@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     playout_api_token: SecretStr = SecretStr("")
     playout_claim_lease_seconds: int = Field(default=90, ge=15, le=600)
     crossfade_seconds: float = Field(default=4.0, ge=0, le=10)
-    public_stream_url: str = "https://zoombla1-gecko.radioca.st/stream"
+    public_stream_url: str = "https://stream.zoomblackmagic.com/stream"
     heartbeat_stale_seconds: int = Field(default=45, ge=10, le=300)
 
     studio_publish_token_secret: SecretStr = SecretStr(

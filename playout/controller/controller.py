@@ -7,7 +7,6 @@ import socket
 import threading
 import time
 import uuid
-import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -98,7 +97,7 @@ class Config:
         if mode not in {"development", "production"}:
             raise ValueError("STREAM_MODE must be development or production")
         if mode == "production" and os.environ.get("PRODUCTION_STREAM_CONFIRM") != (
-            "BROADCAST_TO_RADIOCAST"
+            "BROADCAST_TO_ICECAST"
         ):
             raise ValueError("production controller requires explicit stream confirmation")
         studio_duck_gain = positive_float_env("STUDIO_DUCK_GAIN", 0.25)
@@ -498,12 +497,13 @@ class StreamHealth(Protocol):
     def online(self) -> bool: ...
 
 
-class ShoutcastStreamHealth:
-    """Fail-closed check of the public SHOUTcast source status.
+class IcecastStreamHealth:
+    """Fail-closed check of the public Icecast source status.
 
     Liquidsoap reports that an output is started while it is retrying a failed
-    upstream connection. The provider's public stats document is therefore the
-    authoritative production signal exposed to listeners.
+    upstream connection. Icecast's own public status document is therefore the
+    authoritative production signal exposed to listeners: idle mounts are
+    omitted from it entirely, so any listed source means audio is live.
     """
 
     def __init__(
@@ -517,7 +517,7 @@ class ShoutcastStreamHealth:
             timeout=timeout,
             follow_redirects=False,
             headers={
-                "Accept": "application/xml, text/xml;q=0.9",
+                "Accept": "application/json",
                 "User-Agent": "ZoomBlackMagic-Playout/1.0",
             },
         )
@@ -526,18 +526,18 @@ class ShoutcastStreamHealth:
         try:
             response = self.client.get(self.url)
             response.raise_for_status()
-            document = ET.fromstring(response.content)
-        except (httpx.HTTPError, ET.ParseError, OSError):
+            payload = response.json()
+        except (httpx.HTTPError, ValueError, OSError):
             LOGGER.warning("external stream health check failed", exc_info=True)
             return False
 
-        for element in document.iter():
-            tag = element.tag.rsplit("}", 1)[-1].casefold()
-            if tag != "streamstatus":
-                continue
-            return (element.text or "").strip() == "1"
+        source = payload.get("icestats", {}).get("source") if isinstance(payload, dict) else None
+        if isinstance(source, dict):
+            return bool(source)
+        if isinstance(source, list):
+            return len(source) > 0
 
-        LOGGER.warning("external stream health response omitted STREAMSTATUS")
+        LOGGER.warning("external stream health response omitted an active source")
         return False
 
 
@@ -1082,7 +1082,7 @@ class PlayoutController:
         if online and self.external_stream_health is not None:
             online = self.external_stream_health.online()
             if not online:
-                message = "Public SHOUTcast source unavailable"
+                message = "Public Icecast source unavailable"
         self.api.heartbeat(online, message)
         self.last_heartbeat = now
 
@@ -1153,7 +1153,7 @@ def build_controller(config: Config) -> PlayoutController:
     liquidsoap = LiquidsoapClient(config.liquidsoap_socket)
     external_stream_health = None
     if config.external_stream_health_url is not None:
-        external_stream_health = ShoutcastStreamHealth(
+        external_stream_health = IcecastStreamHealth(
             config.external_stream_health_url,
             config.external_stream_health_timeout_seconds,
         )

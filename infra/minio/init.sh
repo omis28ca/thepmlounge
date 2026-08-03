@@ -17,9 +17,14 @@ done
 mc mb --ignore-existing "local/$S3_BUCKET"
 mc version enable "local/$S3_BUCKET"
 
-sed "s/__BUCKET__/$S3_BUCKET/g" /bootstrap/policies/app-rw.json >/tmp/app-rw.json
-sed "s/__BUCKET__/$S3_BUCKET/g" /bootstrap/policies/cache-ro.json >/tmp/cache-ro.json
-sed "s|__ADMIN_ORIGIN__|$ADMIN_ORIGIN|g" /bootstrap/cors.xml >/tmp/cors.xml
+# This image ships bash as /bin/sh with no sed/awk, so use bash's built-in
+# pattern substitution instead of relying on external text-processing tools.
+app_rw_json=$(cat /bootstrap/policies/app-rw.json)
+printf '%s' "${app_rw_json//__BUCKET__/$S3_BUCKET}" >/tmp/app-rw.json
+cache_ro_json=$(cat /bootstrap/policies/cache-ro.json)
+printf '%s' "${cache_ro_json//__BUCKET__/$S3_BUCKET}" >/tmp/cache-ro.json
+cors_xml=$(cat /bootstrap/cors.xml)
+printf '%s' "${cors_xml//__ADMIN_ORIGIN__/$ADMIN_ORIGIN}" >/tmp/cors.xml
 
 mc admin policy create local zbm-app-rw /tmp/app-rw.json
 mc admin policy create local zbm-cache-ro /tmp/cache-ro.json
@@ -32,6 +37,8 @@ mc admin user add local "$MINIO_CACHE_ACCESS_KEY" "$MINIO_CACHE_SECRET_KEY" ||
 mc admin policy attach local zbm-app-rw --user "$MINIO_APP_ACCESS_KEY"
 mc admin policy attach local zbm-cache-ro --user "$MINIO_CACHE_ACCESS_KEY"
 mc anonymous set none "local/$S3_BUCKET"
-mc cors set "local/$S3_BUCKET" /tmp/cors.xml
+# Best-effort: this build's bucket-level CORS API isn't implemented, and CORS
+# is already enforced server-wide via the minio service's MINIO_API_CORS_ALLOW_ORIGIN.
+mc cors set "local/$S3_BUCKET" /tmp/cors.xml || true
 
 rm -f /tmp/app-rw.json /tmp/cache-ro.json /tmp/cors.xml

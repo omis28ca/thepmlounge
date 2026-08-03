@@ -20,10 +20,10 @@ from controller import (
     Config,
     ControllerState,
     FinishRecord,
+    IcecastStreamHealth,
     LiquidsoapClient,
     PlayoutController,
     Prepared,
-    ShoutcastStreamHealth,
     StateStore,
     StudioPlayoutState,
     format_datetime,
@@ -235,26 +235,23 @@ class ControllerContractTests(unittest.TestCase):
             ):
                 self.assertFalse(client.output_online())
 
-    def test_shoutcast_health_requires_streamstatus_one(self) -> None:
+    def test_icecast_health_requires_a_listed_source(self) -> None:
         responses = deque(
             [
                 httpx.Response(
                     200,
-                    content=b"<SHOUTCASTSERVER><STREAMSTATUS>1</STREAMSTATUS></SHOUTCASTSERVER>",
+                    json={"icestats": {"source": {"listenurl": "https://x/stream"}}},
                 ),
-                httpx.Response(
-                    200,
-                    content=b"<SHOUTCASTSERVER><STREAMSTATUS>0</STREAMSTATUS></SHOUTCASTSERVER>",
-                ),
-                httpx.Response(200, content=b"<html>not provider stats</html>"),
+                httpx.Response(200, json={"icestats": {}}),
+                httpx.Response(200, content=b"<html>not icecast</html>"),
             ]
         )
 
         def handler(_request: httpx.Request) -> httpx.Response:
             return responses.popleft()
 
-        probe = ShoutcastStreamHealth(
-            "https://radio.example/stats?sid=1",
+        probe = IcecastStreamHealth(
+            "https://stream.example/status-json.xsl",
             timeout=2,
             client=httpx.Client(transport=httpx.MockTransport(handler)),
         )
@@ -282,7 +279,7 @@ class ControllerContractTests(unittest.TestCase):
             self.assertEqual(provider.calls, 1)
             self.assertEqual(
                 api.heartbeats,
-                [(False, "Public SHOUTcast source unavailable")],
+                [(False, "Public Icecast source unavailable")],
             )
 
     def test_external_health_is_not_called_when_liquidsoap_is_down(self) -> None:

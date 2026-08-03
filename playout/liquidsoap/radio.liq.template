@@ -7,7 +7,6 @@ settings.server.socket.permissions := 0o660
 settings.server.timeout := 10.
 settings.lufs.track_gain_target := -14.
 
-stream_mode = environment.get("STREAM_MODE")
 output_host = environment.get("STREAM_OUTPUT_HOST")
 output_port = int_of_string(environment.get("STREAM_OUTPUT_PORT"))
 output_protocol = environment.get(default="http", "STREAM_OUTPUT_PROTOCOL")
@@ -145,22 +144,28 @@ server.register(
   set_studio_mic_gain
 )
 
-music_bed = amplify(id="studio_music_bed", override=null, effective_music_gain, radio)
+# amplify() doesn't preserve the infallible annotation mksafe() applied above,
+# and buffer() below requires a genuinely infallible input.
+music_bed = mksafe(amplify(id="studio_music_bed", override=null, effective_music_gain, radio))
 
 # Feed the DJ a private mix-minus cue: the same post-duck music bed listeners
 # hear, but without the DJ's microphone. UDP is intentionally one-way and the
 # output restarts independently, so a missing monitor receiver cannot stall the
-# primary SHOUTcast/Icecast output.
+# primary Icecast output.
+# buffer()'s own fallible=false assertion rejects even an mksafe()-cast source
+# in this Liquidsoap build, so its output is always typed fallible; output.url's
+# fallible=true (with restart_delay above) is what actually gives this feed its
+# intended self-healing behavior.
 studio_program =
   buffer(
     id="studio_program_buffer",
     buffer=0.1,
     max=0.5,
-    fallible=false,
     music_bed
   )
 output.url(
   id="studio_program_output",
+  fallible=true,
   restart_delay=2.,
   self_sync=false,
   url=studio_program_udp_url,
@@ -181,46 +186,26 @@ output_transport =
     http.transport.unix
   end
 
-# The verified production source (falcon.shoutca.st) speaks legacy SHOUTcast v1,
-# not the Icecast2 HTTP-PUT protocol: no URL mount path, and the provider
-# multiplexes mount points by suffixing the source password itself (e.g.
-# "secret:#1" for /stream, "secret:#2" for /live). STREAM_OUTPUT_PASSWORD must
-# already be in that combined form for production. The loopback development
-# rehearsal keeps using the real Icecast2 protocol against icecast-dev.
-if stream_mode == "production" then
-  output.shoutcast(
-    id="radio_output",
-    transport=output_transport,
-    host=output_host,
-    port=output_port,
-    user=output_user,
-    password=output_password,
-    name=station_name,
-    genre=station_genre,
-    public=true,
-    send_icy_metadata=true,
-    fallible=false,
-    %mp3(bitrate=__STREAM_BITRATE_KBPS__, samplerate=44100, stereo=true),
-    radio
-  )
-else
-  output.icecast(
-    id="radio_output",
-    transport=output_transport,
-    host=output_host,
-    port=output_port,
-    user=output_user,
-    password=output_password,
-    mount=output_mount,
-    name=station_name,
-    genre=station_genre,
-    description=station_description,
-    url=station_url,
-    public=true,
-    encoding="UTF-8",
-    send_icy_metadata=true,
-    fallible=false,
-    %mp3(bitrate=__STREAM_BITRATE_KBPS__, samplerate=44100, stereo=true),
-    radio
-  )
-end
+# Production streams to the self-hosted icecast-production service over the
+# private playout network; development streams to the loopback icecast-dev
+# rehearsal service. Both speak the same Icecast2 HTTP SOURCE ingest protocol
+# (output.icecast's default method="source"), so one call covers both modes.
+output.icecast(
+  id="radio_output",
+  transport=output_transport,
+  host=output_host,
+  port=output_port,
+  user=output_user,
+  password=output_password,
+  mount=output_mount,
+  name=station_name,
+  genre=station_genre,
+  description=station_description,
+  url=station_url,
+  public=true,
+  encoding="UTF-8",
+  send_icy_metadata=true,
+  fallible=false,
+  %mp3(bitrate=__STREAM_BITRATE_KBPS__, samplerate=44100, stereo=true),
+  radio
+)
