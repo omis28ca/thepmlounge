@@ -1,3 +1,9 @@
+import {
+  monitorPeerHealth,
+  waitForPeerConnected,
+  waitForRtpFlow,
+} from "./webrtc-health";
+
 type WhepReceiverOptions = {
   url: string;
   token: string;
@@ -40,6 +46,7 @@ export class WhepReceiver {
   private sessionUrl: string | null = null;
   private closed = false;
   private disconnected = false;
+  private stopHealthMonitor: (() => void) | null = null;
 
   constructor(options: WhepReceiverOptions) {
     this.options = options;
@@ -64,17 +71,6 @@ export class WhepReceiver {
       resolveAudioTrack?.();
       resolveAudioTrack = null;
     });
-    peer.addEventListener("connectionstatechange", () => {
-      if (
-        !this.closed &&
-        !this.disconnected &&
-        ["failed", "disconnected", "closed"].includes(peer.connectionState)
-      ) {
-        this.disconnected = true;
-        this.options.onDisconnected();
-      }
-    });
-
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
     await waitForIceGathering(peer);
@@ -117,12 +113,29 @@ export class WhepReceiver {
         if (trackTimeout !== null) window.clearTimeout(trackTimeout);
       }
     }
+    await waitForPeerConnected(
+      peer,
+      "The live music connection could not reach the station.",
+    );
+    await waitForRtpFlow(
+      peer,
+      "inbound-rtp",
+      "The station sent no monitor audio.",
+    );
+    if (this.closed) throw new Error("The live music connection was closed.");
+    this.stopHealthMonitor = monitorPeerHealth(peer, "inbound-rtp", () => {
+      if (this.closed || this.disconnected) return;
+      this.disconnected = true;
+      this.options.onDisconnected();
+    });
     return stream;
   }
 
   async close() {
     if (this.closed) return;
     this.closed = true;
+    this.stopHealthMonitor?.();
+    this.stopHealthMonitor = null;
     const sessionUrl = this.sessionUrl;
     this.sessionUrl = null;
     this.peer?.close();

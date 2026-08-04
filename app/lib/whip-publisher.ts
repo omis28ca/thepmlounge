@@ -1,3 +1,9 @@
+import {
+  monitorPeerHealth,
+  waitForPeerConnected,
+  waitForRtpFlow,
+} from "./webrtc-health";
+
 type WhipPublisherOptions = {
   url: string;
   token: string;
@@ -40,6 +46,7 @@ export class WhipPublisher {
   private peer: RTCPeerConnection | null = null;
   private sessionUrl: string | null = null;
   private closed = false;
+  private stopHealthMonitor: (() => void) | null = null;
 
   constructor(options: WhipPublisherOptions) {
     this.options = options;
@@ -57,15 +64,6 @@ export class WhipPublisher {
         streams: [this.options.stream],
       });
     }
-    peer.addEventListener("connectionstatechange", () => {
-      if (
-        !this.closed &&
-        ["failed", "disconnected", "closed"].includes(peer.connectionState)
-      ) {
-        this.options.onDisconnected("The live microphone connection was lost.");
-      }
-    });
-
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
     await waitForIceGathering(peer);
@@ -91,11 +89,28 @@ export class WhipPublisher {
     const location = response.headers.get("Location");
     if (location) this.sessionUrl = proxiedSessionUrl(location, response.url);
     await peer.setRemoteDescription({ type: "answer", sdp: answer });
+    await waitForPeerConnected(
+      peer,
+      "The microphone could not reach the station.",
+    );
+    await waitForRtpFlow(
+      peer,
+      "outbound-rtp",
+      "The station received no microphone audio.",
+    );
+    if (this.closed) throw new Error("The microphone connection was closed.");
+    this.stopHealthMonitor = monitorPeerHealth(peer, "outbound-rtp", () => {
+      if (!this.closed) {
+        this.options.onDisconnected("The live microphone connection was interrupted.");
+      }
+    });
   }
 
   async close() {
     if (this.closed) return;
     this.closed = true;
+    this.stopHealthMonitor?.();
+    this.stopHealthMonitor = null;
     const sessionUrl = this.sessionUrl;
     this.sessionUrl = null;
     this.peer?.close();

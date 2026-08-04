@@ -155,6 +155,11 @@ Listen through an SSH tunnel or from the server itself at
 - the preferred headphone/output device is remembered when the browser supports
   output selection, with a clear system-default fallback otherwise;
 - fast music ducking under speech and a smooth return to the exact prior level;
+- a brief network interruption shows RECONNECTING without another microphone
+  permission prompt, returns music to full volume during recovery, and restores
+  the prior live/ready microphone state after media resumes;
+- the monitor does not show LISTENING until inbound RTP audio bytes arrive, and
+  automatically reconnects if those bytes stop;
 - music returning automatically after unplugging the mic, closing the tab,
   stopping network access, or allowing the session lease to expire.
 
@@ -164,6 +169,13 @@ private Hear live music monitor. That mix-minus feed contains the post-duck musi
 bed but not the DJ's own microphone, avoiding delayed voice feedback. A mic level
 meter is provided, but the operator does not need to preview or approve audio
 before broadcast.
+
+If either Studio direction repeatedly reconnects while the public Icecast player
+continues normally, treat it as a WebRTC transport problem. Confirm that the
+host firewall, cloud firewall, and any upstream router all pass both TCP and UDP
+8189 to the Docker host and that `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` resolves to
+that host. Caddy carries only the HTTPS signaling path; the encrypted WebRTC
+media packets use port 8189 directly.
 
 Stop the rehearsal profile before production:
 

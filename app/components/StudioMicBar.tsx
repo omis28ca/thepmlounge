@@ -7,6 +7,7 @@ import { StudioMonitor } from "./StudioMonitor";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 const HEARTBEAT_MILLISECONDS = 3_000;
+const MIC_RECONNECT_DELAYS = [1_500, 3_000, 5_000, 10_000];
 
 type StudioConfig = {
   preferred_mic_device_id: string | null;
@@ -26,6 +27,7 @@ type StudioSession = {
 type MicStatus =
   | "loading"
   | "connecting"
+  | "reconnecting"
   | "ready"
   | "live"
   | "permission"
@@ -172,6 +174,27 @@ export function StudioMicBar({
   const activeDeviceIdRef = useRef("");
   const connectSequenceRef = useRef(0);
   const toggleBusyRef = useRef(false);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const desiredPreparedRef = useRef(false);
+  const desiredLiveRef = useRef(false);
+  const connectMicrophoneRef = useRef<
+    (
+      requestedDeviceId: string,
+      allowFallback: boolean,
+      options?: { recovering?: boolean; restoreLive?: boolean },
+    ) => Promise<void>
+  >(async () => {});
+  const connectPublisherRef = useRef<
+    (
+      stream: MediaStream,
+      sequence: number,
+      label: string,
+      usedFallback: boolean,
+      recovering: boolean,
+      restoreLive: boolean,
+    ) => Promise<void>
+  >(async () => {});
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return [];
@@ -180,26 +203,38 @@ export function StudioMicBar({
     return available;
   }, []);
 
-  const stopLocalResources = useCallback(() => {
-    connectSequenceRef.current += 1;
+  const clearReconnect = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const stopNetworkResources = useCallback(() => {
     if (heartbeatRef.current !== null) {
       window.clearInterval(heartbeatRef.current);
       heartbeatRef.current = null;
     }
+    const publisher = publisherRef.current;
+    publisherRef.current = null;
+    void publisher?.close();
+  }, []);
+
+  const stopLocalResources = useCallback(() => {
+    connectSequenceRef.current += 1;
+    clearReconnect();
+    stopNetworkResources();
     if (meterFrameRef.current !== null) {
       window.cancelAnimationFrame(meterFrameRef.current);
       meterFrameRef.current = null;
     }
     void meterContextRef.current?.close();
     meterContextRef.current = null;
-    const publisher = publisherRef.current;
-    publisherRef.current = null;
-    void publisher?.close();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     activeDeviceIdRef.current = "";
     if (mountedRef.current) setLevel(0);
-  }, []);
+  }, [clearReconnect, stopNetworkResources]);
 
   const closeBackendSession = useCallback(async (sessionId: string | null) => {
     if (!sessionId) return;
@@ -224,6 +259,9 @@ export function StudioMicBar({
 
   const failMicrophone = useCallback(
     (failure: string) => {
+      desiredPreparedRef.current = false;
+      desiredLiveRef.current = false;
+      reconnectAttemptRef.current = 0;
       const sessionId = sessionIdRef.current;
       sessionIdRef.current = null;
       stopLocalResources();
@@ -235,6 +273,66 @@ export function StudioMicBar({
       }
     },
     [closeBackendSession, stopLocalResources],
+  );
+
+  const scheduleMicrophoneReconnect = useCallback(
+    (failure: string, reacquireMicrophone = false) => {
+      if (!desiredPreparedRef.current || !mountedRef.current) return;
+      clearReconnect();
+      const sequence = connectSequenceRef.current;
+      const restoreLive = desiredLiveRef.current;
+      const requestedDeviceId = activeDeviceIdRef.current;
+      const label = activeDeviceLabel;
+      const sessionId = sessionIdRef.current;
+      sessionIdRef.current = null;
+      stopNetworkResources();
+      void closeBackendSession(sessionId);
+      setMicOnAir(false);
+      setStatus("reconnecting");
+      setMessage(
+        `${failure} Music is at full volume while the Studio reconnects automatically.`,
+      );
+
+      const attempt = reconnectAttemptRef.current;
+      const delay =
+        MIC_RECONNECT_DELAYS[Math.min(attempt, MIC_RECONNECT_DELAYS.length - 1)];
+      reconnectAttemptRef.current += 1;
+      reconnectTimerRef.current = window.setTimeout(() => {
+        reconnectTimerRef.current = null;
+        if (
+          !mountedRef.current ||
+          !desiredPreparedRef.current ||
+          sequence !== connectSequenceRef.current
+        ) {
+          return;
+        }
+        const currentStream = streamRef.current;
+        const streamEnded =
+          !currentStream ||
+          currentStream.getAudioTracks().every((track) => track.readyState === "ended");
+        if (reacquireMicrophone || streamEnded) {
+          void connectMicrophoneRef.current(requestedDeviceId, true, {
+            recovering: true,
+            restoreLive,
+          });
+        } else {
+          void connectPublisherRef.current(
+            currentStream,
+            sequence,
+            label,
+            false,
+            true,
+            restoreLive,
+          );
+        }
+      }, delay);
+    },
+    [
+      activeDeviceLabel,
+      clearReconnect,
+      closeBackendSession,
+      stopNetworkResources,
+    ],
   );
 
   const startMeter = useCallback((stream: MediaStream) => {
@@ -261,14 +359,137 @@ export function StudioMicBar({
     update();
   }, []);
 
+  const connectPublisher = useCallback(
+    async (
+      stream: MediaStream,
+      sequence: number,
+      label: string,
+      usedFallback: boolean,
+      recovering: boolean,
+      restoreLive: boolean,
+    ) => {
+      try {
+        if (recovering) {
+          setStatus("reconnecting");
+          setMessage("Reconnecting the microphone to the station…");
+        }
+        const response = await studioRequest("/admin/studio/session", {
+          method: "POST",
+        });
+        const studioSession = (await response.json()) as StudioSession;
+        if (!mountedRef.current || sequence !== connectSequenceRef.current) {
+          void closeBackendSession(studioSession.session_id);
+          return;
+        }
+        sessionIdRef.current = studioSession.session_id;
+        const publisher = new WhipPublisher({
+          url: studioSession.whip_url,
+          token: studioSession.publish_token,
+          stream,
+          onDisconnected: (message) => scheduleMicrophoneReconnect(message),
+        });
+        publisherRef.current = publisher;
+        await publisher.connect();
+        if (!mountedRef.current || sequence !== connectSequenceRef.current) {
+          void publisher.close();
+          return;
+        }
+
+        let heartbeatFailures = 0;
+        let heartbeatInFlight = false;
+        const heartbeat = async () => {
+          if (heartbeatInFlight) return;
+          const sessionId = sessionIdRef.current;
+          if (!sessionId) return;
+          heartbeatInFlight = true;
+          try {
+            await studioRequest("/admin/studio/session/heartbeat", {
+              method: "POST",
+              body: JSON.stringify({ session_id: sessionId }),
+            });
+            heartbeatFailures = 0;
+          } catch {
+            heartbeatFailures += 1;
+            if (heartbeatFailures >= 3) {
+              scheduleMicrophoneReconnect("The Studio lost contact with the station.");
+            }
+          } finally {
+            heartbeatInFlight = false;
+          }
+        };
+        await heartbeat();
+        if (!mountedRef.current || sequence !== connectSequenceRef.current) return;
+        heartbeatRef.current = window.setInterval(
+          () => void heartbeat(),
+          HEARTBEAT_MILLISECONDS,
+        );
+
+        if (restoreLive) {
+          const liveResponse = await studioRequest("/admin/studio/mic-live", {
+            method: "PUT",
+            body: JSON.stringify({
+              session_id: studioSession.session_id,
+              live: true,
+            }),
+          });
+          const result = (await liveResponse.json()) as { live: boolean };
+          desiredLiveRef.current = result.live;
+          reconnectAttemptRef.current = 0;
+          setMicOnAir(result.live);
+          setStatus(result.live ? "live" : "ready");
+          setMessage(
+            result.live
+              ? `${label} reconnected. Your voice is back on air and music is softer.`
+              : `${label} reconnected and is ready.`,
+          );
+          return;
+        }
+
+        desiredLiveRef.current = false;
+        reconnectAttemptRef.current = 0;
+        setMicOnAir(false);
+        setStatus("ready");
+        setMessage(
+          recovering
+            ? `${label} reconnected and is ready.`
+            : usedFallback
+              ? `Preferred microphone unavailable. Using ${label}.`
+              : `${label} is ready.`,
+        );
+      } catch (error) {
+        if (!mountedRef.current || sequence !== connectSequenceRef.current) return;
+        if (desiredPreparedRef.current) {
+          scheduleMicrophoneReconnect(microphoneError(error));
+        } else {
+          failMicrophone(microphoneError(error));
+        }
+      }
+    },
+    [closeBackendSession, failMicrophone, scheduleMicrophoneReconnect],
+  );
+
+  useEffect(() => {
+    connectPublisherRef.current = connectPublisher;
+  }, [connectPublisher]);
+
   const connectMicrophone = useCallback(
-    async (requestedDeviceId: string, allowFallback: boolean) => {
+    async (
+      requestedDeviceId: string,
+      allowFallback: boolean,
+      options: { recovering?: boolean; restoreLive?: boolean } = {},
+    ) => {
+      const recovering = options.recovering ?? false;
+      const restoreLive = options.restoreLive ?? desiredLiveRef.current;
       if (!window.isSecureContext) {
+        desiredPreparedRef.current = false;
+        desiredLiveRef.current = false;
         setStatus("unsupported");
         setMessage("Microphone access requires the Studio to use a secure HTTPS address.");
         return;
       }
       if (serverAllowsMicrophone() === false) {
+        desiredPreparedRef.current = false;
+        desiredLiveRef.current = false;
         setStatus("policy");
         setMessage(
           "The station server is blocking microphone access. Ask the station administrator to reload its web configuration.",
@@ -276,18 +497,29 @@ export function StudioMicBar({
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
+        desiredPreparedRef.current = false;
+        desiredLiveRef.current = false;
         setStatus("unsupported");
         setMessage("Use a current Chrome, Edge, Firefox, or Safari browser.");
         return;
       }
       const previousSession = sessionIdRef.current;
       sessionIdRef.current = null;
+      if (!recovering) {
+        desiredPreparedRef.current = false;
+        desiredLiveRef.current = false;
+        reconnectAttemptRef.current = 0;
+      }
       stopLocalResources();
       const sequence = connectSequenceRef.current + 1;
       connectSequenceRef.current = sequence;
       void closeBackendSession(previousSession);
-      setStatus("connecting");
-      setMessage("Waiting for microphone permission…");
+      setStatus(recovering ? "reconnecting" : "connecting");
+      setMessage(
+        recovering
+          ? "Restoring the microphone automatically…"
+          : "Waiting for microphone permission…",
+      );
       setSettingsError("");
 
       let stream: MediaStream;
@@ -311,13 +543,30 @@ export function StudioMicBar({
           error instanceof DOMException &&
           ["NotFoundError", "OverconstrainedError"].includes(error.name)
         ) {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
-          usedFallback = true;
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+            usedFallback = true;
+          } catch (fallbackError) {
+            if (recovering) {
+              desiredPreparedRef.current = true;
+              activeDeviceIdRef.current = requestedDeviceId;
+              scheduleMicrophoneReconnect(microphoneError(fallbackError), true);
+            } else {
+              failMicrophone(microphoneError(fallbackError));
+            }
+            return;
+          }
         } else {
-          if (mountedRef.current) {
-            const denied =
-              error instanceof DOMException &&
-              ["NotAllowedError", "SecurityError"].includes(error.name);
+          const denied =
+            error instanceof DOMException &&
+            ["NotAllowedError", "SecurityError"].includes(error.name);
+          if (recovering && !denied) {
+            desiredPreparedRef.current = true;
+            activeDeviceIdRef.current = requestedDeviceId;
+            scheduleMicrophoneReconnect(microphoneError(error), true);
+          } else if (mountedRef.current) {
+            desiredPreparedRef.current = false;
+            desiredLiveRef.current = false;
             setStatus(denied ? "permission" : "error");
             setMessage(microphoneError(error));
           }
@@ -330,6 +579,7 @@ export function StudioMicBar({
         return;
       }
       streamRef.current = stream;
+      desiredPreparedRef.current = true;
       setMessage("Microphone allowed. Connecting to the station…");
       const track = stream.getAudioTracks()[0];
       const actualDeviceId = track.getSettings().deviceId ?? "";
@@ -337,7 +587,11 @@ export function StudioMicBar({
       setSelectedDeviceId(actualDeviceId);
       track.addEventListener(
         "ended",
-        () => failMicrophone("The microphone was disconnected. Music is back at full volume."),
+        () =>
+          scheduleMicrophoneReconnect(
+            "The selected microphone was disconnected.",
+            true,
+          ),
         { once: true },
       );
 
@@ -347,66 +601,36 @@ export function StudioMicBar({
         const label = actualDevice?.label || track.label || "Microphone";
         setActiveDeviceLabel(label);
         startMeter(stream);
-
-        const response = await studioRequest("/admin/studio/session", {
-          method: "POST",
-        });
-        const studioSession = (await response.json()) as StudioSession;
-        if (!mountedRef.current || sequence !== connectSequenceRef.current) {
-          stream.getTracks().forEach((item) => item.stop());
-          void closeBackendSession(studioSession.session_id);
-          return;
-        }
-        sessionIdRef.current = studioSession.session_id;
-        const publisher = new WhipPublisher({
-          url: studioSession.whip_url,
-          token: studioSession.publish_token,
+        await connectPublisher(
           stream,
-          onDisconnected: failMicrophone,
-        });
-        publisherRef.current = publisher;
-        await publisher.connect();
-        if (!mountedRef.current || sequence !== connectSequenceRef.current) {
-          void publisher.close();
-          return;
-        }
-
-        let heartbeatFailures = 0;
-        const heartbeat = async () => {
-          const sessionId = sessionIdRef.current;
-          if (!sessionId) return;
-          try {
-            await studioRequest("/admin/studio/session/heartbeat", {
-              method: "POST",
-              body: JSON.stringify({ session_id: sessionId }),
-            });
-            heartbeatFailures = 0;
-          } catch {
-            heartbeatFailures += 1;
-            if (heartbeatFailures >= 2) {
-              failMicrophone(
-                "The Studio lost contact with the station. Music is back at full volume.",
-              );
-            }
-          }
-        };
-        await heartbeat();
-        heartbeatRef.current = window.setInterval(
-          () => void heartbeat(),
-          HEARTBEAT_MILLISECONDS,
-        );
-        setStatus("ready");
-        setMessage(
-          usedFallback
-            ? `Preferred microphone unavailable. Using ${label}.`
-            : `${label} is ready.`,
+          sequence,
+          label,
+          usedFallback,
+          recovering,
+          restoreLive,
         );
       } catch (error) {
-        failMicrophone(microphoneError(error));
+        if (recovering && desiredPreparedRef.current) {
+          scheduleMicrophoneReconnect(microphoneError(error), true);
+        } else {
+          failMicrophone(microphoneError(error));
+        }
       }
     },
-    [closeBackendSession, failMicrophone, refreshDevices, startMeter, stopLocalResources],
+    [
+      closeBackendSession,
+      connectPublisher,
+      failMicrophone,
+      refreshDevices,
+      scheduleMicrophoneReconnect,
+      startMeter,
+      stopLocalResources,
+    ],
   );
+
+  useEffect(() => {
+    connectMicrophoneRef.current = connectMicrophone;
+  }, [connectMicrophone]);
 
   const playCue = useCallback((goingLive: boolean) => {
     try {
@@ -442,6 +666,7 @@ export function StudioMicBar({
       return;
     }
     const goingLive = status !== "live";
+    desiredLiveRef.current = goingLive;
     setStatus("connecting");
     setMessage(goingLive ? "Opening the microphone…" : "Returning to music…");
     try {
@@ -450,6 +675,7 @@ export function StudioMicBar({
         body: JSON.stringify({ session_id: sessionId, live: goingLive }),
       });
       const result = (await response.json()) as { live: boolean };
+      desiredLiveRef.current = result.live;
       setMicOnAir(result.live);
       setStatus(result.live ? "live" : "ready");
       setMessage(
@@ -459,7 +685,7 @@ export function StudioMicBar({
       );
       playCue(result.live);
     } catch (error) {
-      failMicrophone(microphoneError(error));
+      scheduleMicrophoneReconnect(microphoneError(error));
     } finally {
       toggleBusyRef.current = false;
     }
@@ -467,8 +693,8 @@ export function StudioMicBar({
     activeDeviceLabel,
     config.preferred_mic_device_id,
     connectMicrophone,
-    failMicrophone,
     playCue,
+    scheduleMicrophoneReconnect,
     selectedDeviceId,
     status,
   ]);
@@ -481,7 +707,9 @@ export function StudioMicBar({
         const loaded = (await response.json()) as StudioConfig;
         if (!mountedRef.current) return;
         setConfig(loaded);
-        setMicOnAir(loaded.mic_live);
+        desiredPreparedRef.current = false;
+        desiredLiveRef.current = false;
+        setMicOnAir(false);
         setDraftHotkey(loaded.mic_hotkey);
         setSelectedDeviceId(loaded.preferred_mic_device_id ?? "");
         await refreshDevices();
@@ -508,6 +736,7 @@ export function StudioMicBar({
         if (permission === "granted") {
           await connectMicrophone(loaded.preferred_mic_device_id ?? "", true);
         } else {
+          desiredPreparedRef.current = false;
           setStatus("permission");
           setMessage(
             permission === "denied"
@@ -525,6 +754,8 @@ export function StudioMicBar({
     void initialize();
     return () => {
       mountedRef.current = false;
+      desiredPreparedRef.current = false;
+      desiredLiveRef.current = false;
       const sessionId = sessionIdRef.current;
       sessionIdRef.current = null;
       stopLocalResources();
@@ -618,6 +849,7 @@ export function StudioMicBar({
   const statusCopy = useMemo(() => {
     if (status === "live") return "MIC LIVE";
     if (status === "ready") return "MIC READY";
+    if (status === "reconnecting") return "MIC RECONNECTING";
     if (status === "connecting" || status === "loading") return "CONNECTING";
     if (status === "policy") return "SERVER BLOCKED";
     if (status === "unsupported") return "NOT SUPPORTED";
