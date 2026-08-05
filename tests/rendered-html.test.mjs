@@ -53,6 +53,8 @@ test("server-renders the private studio console shell", async () => {
   assert.match(html, /Add to loop/);
   assert.match(html, /Play now/);
   assert.match(html, /Hear live music/);
+  assert.match(html, /Hold to talk/);
+  assert.match(html, /Releasing it stops microphone capture/i);
   assert.match(html, /Headphones strongly recommended/i);
   assert.match(html, /Your microphone is never played back to you/i);
   assert.doesNotMatch(

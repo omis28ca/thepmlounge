@@ -1109,6 +1109,9 @@ select:focus-visible {
   cursor: pointer;
   font-size: 0.72rem;
   font-weight: 800;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   white-space: nowrap;
 }
 

@@ -13,6 +13,9 @@ type WhipPublisherOptions = {
 
 function waitForIceGathering(peer: RTCPeerConnection, timeoutMs = 10_000) {
   if (peer.iceGatheringState === "complete") return Promise.resolve();
+  if (peer.signalingState === "closed") {
+    return Promise.reject(new Error("The microphone connection was closed."));
+  }
   return new Promise<void>((resolve, reject) => {
     const timeout = window.setTimeout(() => {
       cleanup();
@@ -22,13 +25,18 @@ function waitForIceGathering(peer: RTCPeerConnection, timeoutMs = 10_000) {
       if (peer.iceGatheringState === "complete") {
         cleanup();
         resolve();
+      } else if (peer.signalingState === "closed") {
+        cleanup();
+        reject(new Error("The microphone connection was closed."));
       }
     };
     const cleanup = () => {
       window.clearTimeout(timeout);
       peer.removeEventListener("icegatheringstatechange", onChange);
+      peer.removeEventListener("signalingstatechange", onChange);
     };
     peer.addEventListener("icegatheringstatechange", onChange);
+    peer.addEventListener("signalingstatechange", onChange);
   });
 }
 
@@ -47,12 +55,15 @@ export class WhipPublisher {
   private sessionUrl: string | null = null;
   private closed = false;
   private stopHealthMonitor: (() => void) | null = null;
+  private signalingResponse: Promise<Response> | null = null;
+  private closePromise: Promise<void> | null = null;
 
   constructor(options: WhipPublisherOptions) {
     this.options = options;
   }
 
   async connect() {
+    if (this.closed) throw new Error("The microphone connection was closed.");
     if (!("RTCPeerConnection" in window)) {
       throw new Error("This browser does not support live microphone broadcasting.");
     }
@@ -72,7 +83,8 @@ export class WhipPublisher {
       throw new Error("The browser could not prepare the microphone stream.");
     }
 
-    const response = await fetch(this.options.url, {
+    if (this.closed) throw new Error("The microphone connection was closed.");
+    const signalingResponse = fetch(this.options.url, {
       method: "POST",
       headers: {
         "Content-Type": "application/sdp",
@@ -80,14 +92,35 @@ export class WhipPublisher {
       },
       body: localDescription.sdp,
       cache: "no-store",
+    }).then((response) => {
+      // Capture the cleanup URL before reading the response body. A push-to-talk
+      // release can happen while that body is still arriving.
+      const location = response.headers.get("Location");
+      if (location) this.sessionUrl = proxiedSessionUrl(location, response.url);
+      return response;
     });
+    this.signalingResponse = signalingResponse;
+    let response: Response;
+    try {
+      response = await signalingResponse;
+    } finally {
+      if (this.signalingResponse === signalingResponse) {
+        this.signalingResponse = null;
+      }
+    }
+    if (this.closed) {
+      await this.deleteRemoteSession();
+      throw new Error("The microphone connection was closed.");
+    }
     if (!response.ok) {
       const detail = await response.text();
       throw new Error(detail || `Microphone connection failed (${response.status}).`);
     }
     const answer = await response.text();
-    const location = response.headers.get("Location");
-    if (location) this.sessionUrl = proxiedSessionUrl(location, response.url);
+    if (this.closed) {
+      await this.deleteRemoteSession();
+      throw new Error("The microphone connection was closed.");
+    }
     await peer.setRemoteDescription({ type: "answer", sdp: answer });
     await waitForPeerConnected(
       peer,
@@ -106,16 +139,12 @@ export class WhipPublisher {
     });
   }
 
-  async close() {
-    if (this.closed) return;
-    this.closed = true;
-    this.stopHealthMonitor?.();
-    this.stopHealthMonitor = null;
+  private async deleteRemoteSession() {
     const sessionUrl = this.sessionUrl;
-    this.sessionUrl = null;
-    this.peer?.close();
-    this.peer = null;
     if (!sessionUrl) return;
+    // Taking the URL before the request makes concurrent connect/close cleanup
+    // idempotent: only one caller can issue the remote DELETE.
+    this.sessionUrl = null;
     try {
       await fetch(sessionUrl, {
         method: "DELETE",
@@ -128,5 +157,28 @@ export class WhipPublisher {
     } catch {
       // MediaMTX also closes the publisher when the peer connection ends.
     }
+  }
+
+  close() {
+    if (this.closePromise) return this.closePromise;
+    this.closed = true;
+    this.stopHealthMonitor?.();
+    this.stopHealthMonitor = null;
+    // Closing the peer is deliberately synchronous. Remote cleanup may need to
+    // wait for an in-flight WHIP response to reveal its Location header.
+    this.peer?.close();
+    this.peer = null;
+    const signalingResponse = this.signalingResponse;
+    this.closePromise = (async () => {
+      if (signalingResponse) {
+        try {
+          await signalingResponse;
+        } catch {
+          // No MediaMTX session URL exists when signaling itself fails.
+        }
+      }
+      await this.deleteRemoteSession();
+    })();
+    return this.closePromise;
   }
 }
