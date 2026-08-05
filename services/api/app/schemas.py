@@ -231,6 +231,23 @@ class PlaylistAddRequest(StrictModel):
     position: int | None = Field(default=None, ge=0)
 
 
+class PlaylistBulkAddRequest(StrictModel):
+    track_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+    @field_validator("track_ids")
+    @classmethod
+    def unique_tracks(cls, track_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(track_ids)) != len(track_ids):
+            raise ValueError("track_ids must be unique")
+        return track_ids
+
+
+class PlaylistBulkAddResponse(StrictModel):
+    added_count: int = Field(ge=0)
+    already_present_count: int = Field(ge=0)
+    playlist: PlaylistView
+
+
 class PlaylistReorderRequest(StrictModel):
     version: int = Field(ge=1)
     entry_ids: list[uuid.UUID] = Field(min_length=1, max_length=100_000)

@@ -116,6 +116,79 @@ async def add_track(
     return new_entry, state.playlist_version
 
 
+async def add_tracks(
+    session: AsyncSession,
+    *,
+    track_ids: list[uuid.UUID],
+    actor: str,
+) -> tuple[int, int, PlaylistView]:
+    """Append playable tracks in request order with one playlist version change."""
+    state = await get_station_state(session, lock=True)
+    tracks = list(
+        (
+            await session.scalars(
+                select(Track).where(Track.id.in_(track_ids)).with_for_update()
+            )
+        ).all()
+    )
+    tracks_by_id = {track.id: track for track in tracks}
+    missing_ids = [track_id for track_id in track_ids if track_id not in tracks_by_id]
+    if missing_ids:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "message": "tracks not found",
+                "track_ids": [str(track_id) for track_id in missing_ids],
+            },
+        )
+
+    entries = await _entries(session, lock=True)
+    existing_track_ids = {entry.track_id for entry in entries}
+    unavailable_ids = [
+        track_id
+        for track_id in track_ids
+        if track_id not in existing_track_ids
+        and (
+            tracks_by_id[track_id].status != TrackStatus.READY
+            or not tracks_by_id[track_id].enabled
+        )
+    ]
+    if unavailable_ids:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "tracks must be ready and enabled",
+                "track_ids": [str(track_id) for track_id in unavailable_ids],
+            },
+        )
+
+    tracks_to_add = [
+        tracks_by_id[track_id] for track_id in track_ids if track_id not in existing_track_ids
+    ]
+    already_present_count = len(track_ids) - len(tracks_to_add)
+    if not tracks_to_add:
+        return 0, already_present_count, _view(entries, state.playlist_version)
+
+    first_position = entries[-1].position + 1 if entries else 0
+    new_entries = [
+        PlaylistEntry(
+            track_id=track.id,
+            track=track,
+            position=first_position + index,
+            added_by=actor,
+        )
+        for index, track in enumerate(tracks_to_add)
+    ]
+    session.add_all(new_entries)
+    state.playlist_version += 1
+    await session.flush()
+    return (
+        len(new_entries),
+        already_present_count,
+        _view([*entries, *new_entries], state.playlist_version),
+    )
+
+
 async def place_track_first(
     session: AsyncSession,
     *,

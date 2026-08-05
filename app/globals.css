@@ -1809,6 +1809,127 @@ select:focus-visible {
   color: rgba(245, 241, 232, 0.28);
 }
 
+.library-controls {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem 1.1rem;
+  border-bottom: 1px solid rgba(212, 166, 74, 0.12);
+  background: rgba(212, 166, 74, 0.025);
+}
+
+.library-filters {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.library-filters > span {
+  color: rgba(245, 241, 232, 0.55);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.library-filters > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.library-filters button {
+  min-height: 42px;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid rgba(212, 166, 74, 0.18);
+  border-radius: 5px;
+  background: rgba(3, 3, 3, 0.3);
+  color: rgba(245, 241, 232, 0.62);
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.library-filters button:hover,
+.library-filters button.active {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+}
+
+.library-filters button.active {
+  background: rgba(212, 166, 74, 0.12);
+}
+
+.library-bulk-actions {
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  padding: 0.75rem;
+  border: 1px solid rgba(212, 166, 74, 0.13);
+  border-radius: 6px;
+  background: rgba(3, 3, 3, 0.32);
+}
+
+.select-all-shown {
+  display: flex;
+  min-height: 44px;
+  gap: 0.65rem;
+  align-items: center;
+  color: rgba(245, 241, 232, 0.82);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.select-all-shown:has(input:disabled) {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.select-all-shown input,
+.track-select input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+.select-all-shown input:disabled,
+.track-select input:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.selection-count {
+  color: rgba(245, 241, 232, 0.48);
+  font-size: 0.7rem;
+}
+
+.add-selected-button {
+  min-height: 48px;
+  margin-left: auto;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--gold);
+  border-radius: 5px;
+  background: var(--gold);
+  color: #0a0805;
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.add-selected-button:hover:not(:disabled) {
+  border-color: var(--gold-bright);
+  background: var(--gold-bright);
+}
+
+.add-selected-button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+
 .loop-render-guard {
   display: flex;
   gap: 1rem;
@@ -1877,6 +1998,10 @@ select:focus-visible {
   background: rgba(212, 166, 74, 0.035);
 }
 
+.track-row.selected {
+  background: rgba(212, 166, 74, 0.075);
+}
+
 .track-row.dragging {
   background: rgba(212, 166, 74, 0.08);
   opacity: 0.5;
@@ -1894,6 +2019,13 @@ select:focus-visible {
 .drag-handle:disabled {
   cursor: default;
   opacity: 0.25;
+}
+
+.track-select {
+  display: grid;
+  width: 2rem;
+  min-height: 44px;
+  place-items: center;
 }
 
 .track-identity {
@@ -2695,6 +2827,15 @@ select:focus-visible {
     justify-content: flex-start;
   }
 
+  .library-bulk-actions {
+    flex-wrap: wrap;
+  }
+
+  .add-selected-button {
+    flex: 1 0 100%;
+    margin-left: 0;
+  }
+
   .track-actions button {
     flex: 1;
     max-width: 11rem;
@@ -2841,6 +2982,25 @@ select:focus-visible {
 
   .track-search {
     width: 100%;
+  }
+
+  .library-filters {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .library-filters > div {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .library-filters button {
+    padding-inline: 0.45rem;
+  }
+
+  .select-all-shown {
+    flex: 1 1 auto;
   }
 
   .loop-render-guard {

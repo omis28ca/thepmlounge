@@ -27,6 +27,8 @@ from app.schemas import (
     AuditRecordView,
     IngestionJobView,
     PlaylistAddRequest,
+    PlaylistBulkAddRequest,
+    PlaylistBulkAddResponse,
     PlaylistReorderRequest,
     PlaylistView,
     QueueCreateRequest,
@@ -50,6 +52,7 @@ from app.schemas import (
 from app.security import AdminIdentity, require_admin
 from app.services.playlist import (
     add_track,
+    add_tracks,
     append_ready_track,
     get_playlist,
     get_station_state,
@@ -271,6 +274,7 @@ async def delete_studio_session(
 async def list_tracks(
     q: str | None = Query(default=None, min_length=1, max_length=100),
     track_status: TrackStatus | None = Query(default=None, alias="status"),
+    in_loop: bool | None = None,
     include_archived: bool = False,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0, le=10_000_000),
@@ -281,6 +285,11 @@ async def list_tracks(
         filters.append(Track.status != TrackStatus.ARCHIVED)
     if track_status:
         filters.append(Track.status == track_status)
+    if in_loop is not None:
+        loop_membership = (
+            select(PlaylistEntry.id).where(PlaylistEntry.track_id == Track.id).exists()
+        )
+        filters.append(loop_membership if in_loop else ~loop_membership)
     if q:
         pattern = f"%{q.strip()}%"
         filters.append(
@@ -721,6 +730,40 @@ async def create_playlist_entry(
             detail={"track_id": str(body.track_id), "version": version},
         )
     return await get_playlist(session)
+
+
+@router.post("/playlist/entries/bulk", response_model=PlaylistBulkAddResponse)
+async def create_playlist_entries_bulk(
+    body: PlaylistBulkAddRequest,
+    request: Request,
+    identity: AdminIdentity = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> PlaylistBulkAddResponse:
+    async with session.begin():
+        added_count, already_present_count, playlist = await add_tracks(
+            session,
+            track_ids=body.track_ids,
+            actor=identity.subject,
+        )
+        add_audit_record(
+            session,
+            request,
+            identity,
+            action="playlist.bulk_add",
+            resource_type="playlist",
+            resource_id="main",
+            detail={
+                "track_ids": [str(track_id) for track_id in body.track_ids],
+                "added_count": added_count,
+                "already_present_count": already_present_count,
+                "version": playlist.version,
+            },
+        )
+        return PlaylistBulkAddResponse(
+            added_count=added_count,
+            already_present_count=already_present_count,
+            playlist=playlist,
+        )
 
 
 @router.put("/playlist/order", response_model=PlaylistView)

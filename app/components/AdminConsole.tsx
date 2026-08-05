@@ -11,6 +11,12 @@ import {
 } from "react";
 import Link from "next/link";
 import { StudioMicBar } from "./StudioMicBar";
+import {
+  applyLibraryFilter,
+  bulkAddNotice,
+  selectableTracks,
+  type LibraryFilter,
+} from "../lib/library-controls";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 const SHOW_DEMO_DATA = process.env.NODE_ENV === "development";
@@ -78,6 +84,12 @@ type ApiUpload = {
   upload_url: string | null;
   part_size_bytes: number | null;
   parts: Array<{ part_number: number; url: string }>;
+};
+
+type ApiBulkPlaylistResponse = {
+  added_count: number;
+  already_present_count: number;
+  playlist: ApiPlaylistView;
 };
 
 const DEMO_TRACKS: Track[] = [
@@ -195,6 +207,12 @@ export function AdminConsole() {
     online: false,
   });
   const [search, setSearch] = useState("");
+  const [libraryFilter, setLibraryFilter] =
+    useState<LibraryFilter>("all");
+  const [selectedTrackIds, setSelectedTrackIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [bulkAdding, setBulkAdding] = useState(false);
   const [activeView, setActiveView] = useState<"loop" | "library">("loop");
   const [draggedTrackId, setDraggedTrackId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -204,12 +222,21 @@ export function AdminConsole() {
   const [showEntireLoop, setShowEntireLoop] = useState(false);
   const [deletingTrackId, setDeletingTrackId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const libraryQueryRef = useRef({ query: "", offset: 0 });
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const libraryQueryRef = useRef<{
+    query: string;
+    offset: number;
+    filter: LibraryFilter;
+  }>({ query: "", offset: 0, filter: "all" });
   const reportedFailedTrackIds = useRef(new Set<string>());
 
   useEffect(() => {
-    libraryQueryRef.current = { query: search, offset: libraryOffset };
-  }, [libraryOffset, search]);
+    libraryQueryRef.current = {
+      query: search,
+      offset: libraryOffset,
+      filter: libraryFilter,
+    };
+  }, [libraryFilter, libraryOffset, search]);
 
   const loadConsole = useCallback(async () => {
     try {
@@ -221,6 +248,7 @@ export function AdminConsole() {
       if (libraryQueryRef.current.query.trim()) {
         libraryParams.set("q", libraryQueryRef.current.query.trim());
       }
+      applyLibraryFilter(libraryParams, libraryQueryRef.current.filter);
       const [playlistResponse, statusResponse, libraryResponse, failedResponse] =
         await Promise.all([
           apiRequest("/admin/playlist"),
@@ -291,7 +319,7 @@ export function AdminConsole() {
       setApiConnected(false);
       if (SHOW_DEMO_DATA) {
         setTracks(
-          DEMO_TRACKS.map((track) => ({
+          DEMO_TRACKS.slice(0, 2).map((track) => ({
             ...track,
             playlistEntryId: `preview-${track.id}`,
           })),
@@ -309,21 +337,25 @@ export function AdminConsole() {
     }
   }, []);
 
-  const searchLibrary = useCallback(async (query: string, offset: number) => {
-    const params = new URLSearchParams({
-      limit: String(LIBRARY_PAGE_SIZE),
-      offset: String(offset),
-      status: "ready",
-    });
-    if (query.trim()) params.set("q", query.trim());
-    const response = await apiRequest(`/admin/tracks?${params.toString()}`);
-    const data = (await response.json()) as {
-      items: ApiTrack[];
-      total: number;
-    };
-    setLibraryTracks(data.items.map((track) => mapApiTrack(track)));
-    setLibraryTotal(data.total);
-  }, []);
+  const searchLibrary = useCallback(
+    async (query: string, offset: number, filter: LibraryFilter) => {
+      const params = new URLSearchParams({
+        limit: String(LIBRARY_PAGE_SIZE),
+        offset: String(offset),
+        status: "ready",
+      });
+      if (query.trim()) params.set("q", query.trim());
+      applyLibraryFilter(params, filter);
+      const response = await apiRequest(`/admin/tracks?${params.toString()}`);
+      const data = (await response.json()) as {
+        items: ApiTrack[];
+        total: number;
+      };
+      setLibraryTracks(data.items.map((track) => mapApiTrack(track)));
+      setLibraryTotal(data.total);
+    },
+    [],
+  );
 
   useEffect(() => {
     const initial = window.setTimeout(() => void loadConsole(), 0);
@@ -337,12 +369,19 @@ export function AdminConsole() {
   useEffect(() => {
     if (activeView !== "library" || !apiConnected) return;
     const timer = window.setTimeout(() => {
-      void searchLibrary(search, libraryOffset).catch(() => {
+      void searchLibrary(search, libraryOffset, libraryFilter).catch(() => {
         setNotice("Library search could not reach the station API.");
       });
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [activeView, apiConnected, libraryOffset, search, searchLibrary]);
+  }, [
+    activeView,
+    apiConnected,
+    libraryFilter,
+    libraryOffset,
+    search,
+    searchLibrary,
+  ]);
 
   useEffect(() => {
     if (!nowPlaying.online || !nowPlaying.track) return;
@@ -359,18 +398,35 @@ export function AdminConsole() {
   }, [nowPlaying.online, nowPlaying.track]);
 
   const displayTracks = activeView === "library" ? libraryTracks : tracks;
+  const loopTrackIds = useMemo(
+    () => new Set(tracks.map((track) => track.id)),
+    [tracks],
+  );
 
   const visibleTracks = useMemo(() => {
     const query = search.trim().toLowerCase();
-    if (!query || (activeView === "library" && apiConnected)) {
+    if (activeView === "library" && apiConnected) {
       return displayTracks;
     }
-    return displayTracks.filter((track) =>
-      `${track.title} ${track.artist} ${track.album ?? ""}`
-        .toLowerCase()
-        .includes(query),
-    );
-  }, [activeView, apiConnected, displayTracks, search]);
+    return displayTracks.filter((track) => {
+      const matchesQuery =
+        !query ||
+        `${track.title} ${track.artist} ${track.album ?? ""}`
+          .toLowerCase()
+          .includes(query);
+      if (!matchesQuery || activeView !== "library") return matchesQuery;
+      if (libraryFilter === "not-in-loop") return !loopTrackIds.has(track.id);
+      if (libraryFilter === "in-loop") return loopTrackIds.has(track.id);
+      return true;
+    });
+  }, [
+    activeView,
+    apiConnected,
+    displayTracks,
+    libraryFilter,
+    loopTrackIds,
+    search,
+  ]);
 
   const loopSearchActive =
     activeView === "loop" && search.trim().length > 0;
@@ -383,6 +439,33 @@ export function AdminConsole() {
     : visibleTracks;
   const loopReorderEnabled =
     activeView === "loop" && !loopSearchActive && !loopIsTruncated;
+  const selectableLibraryTracks = useMemo(
+    () =>
+      activeView === "library"
+        ? selectableTracks(renderedTracks, loopTrackIds)
+        : [],
+    [activeView, loopTrackIds, renderedTracks],
+  );
+  const selectedShownTrackIds = useMemo(
+    () =>
+      new Set(
+        selectableLibraryTracks
+          .filter((track) => selectedTrackIds.has(track.id))
+          .map((track) => track.id),
+      ),
+    [selectableLibraryTracks, selectedTrackIds],
+  );
+  const allShownSelected =
+    selectableLibraryTracks.length > 0 &&
+    selectedShownTrackIds.size === selectableLibraryTracks.length;
+  const someShownSelected = selectedShownTrackIds.size > 0;
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate =
+        someShownSelected && !allShownSelected;
+    }
+  }, [allShownSelected, someShownSelected]);
 
   const announce = (message: string) => {
     setNotice(message);
@@ -462,7 +545,7 @@ export function AdminConsole() {
   };
 
   const addToLoop = async (track: Track) => {
-    if (tracks.some((entry) => entry.id === track.id)) {
+    if (loopTrackIds.has(track.id)) {
       announce(`${track.title} is already in the loop.`);
       return;
     }
@@ -507,6 +590,83 @@ export function AdminConsole() {
     }
   };
 
+  const addSelectedToLoop = async () => {
+    const selectedTracks = libraryTracks.filter(
+      (track) =>
+        selectedTrackIds.has(track.id) && !loopTrackIds.has(track.id),
+    );
+    if (selectedTracks.length === 0) {
+      announce("Select at least one song that is not already in the loop.");
+      return;
+    }
+
+    setBulkAdding(true);
+    if (!apiConnected) {
+      setTracks((current) => {
+        const existingIds = new Set(current.map((track) => track.id));
+        return [
+          ...current,
+          ...selectedTracks
+            .filter((track) => !existingIds.has(track.id))
+            .map((track) => ({
+              ...track,
+              playlistEntryId: track.playlistEntryId ?? `preview-${track.id}`,
+            })),
+        ];
+      });
+      setSelectedTrackIds(new Set());
+      setBulkAdding(false);
+      announce(
+        `${selectedTracks.length} song${selectedTracks.length === 1 ? "" : "s"} added to the loop preview.`,
+      );
+      return;
+    }
+
+    try {
+      const response = await apiRequest("/admin/playlist/entries/bulk", {
+        method: "POST",
+        body: JSON.stringify({
+          track_ids: selectedTracks.map((track) => track.id),
+        }),
+      });
+      const data = (await response.json()) as ApiBulkPlaylistResponse;
+      const added = data.added_count ?? selectedTracks.length;
+      const alreadyPresent = data.already_present_count ?? 0;
+      if (data.playlist) {
+        setTracks(
+          data.playlist.entries.map((entry) =>
+            mapApiTrack(entry.track, entry.id),
+          ),
+        );
+        setPlaylistVersion(data.playlist.version);
+      }
+      setSelectedTrackIds(new Set());
+      announce(bulkAddNotice(added, alreadyPresent));
+      await loadConsole();
+    } catch {
+      announce("The selected songs could not be added. Please try again.");
+    } finally {
+      setBulkAdding(false);
+    }
+  };
+
+  const toggleTrackSelection = (trackId: string, selected: boolean) => {
+    setSelectedTrackIds((current) => {
+      const next = new Set(current);
+      if (selected) next.add(trackId);
+      else next.delete(trackId);
+      return next;
+    });
+  };
+
+  const toggleAllShown = (selected: boolean) => {
+    setSelectedTrackIds(
+      selected
+        ? new Set(selectableLibraryTracks.map((track) => track.id))
+        : new Set(),
+    );
+  };
+
   const deleteFromLibrary = async (track: Track) => {
     if (nowPlaying.track?.id === track.id) {
       announce(`Wait until ${track.title} finishes before deleting it.`);
@@ -533,6 +693,7 @@ export function AdminConsole() {
         libraryQueryRef.current = {
           query: libraryQueryRef.current.query,
           offset: previousOffset,
+          filter: libraryQueryRef.current.filter,
         };
       }
       announce(`${track.title} was permanently deleted.`);
@@ -773,7 +934,10 @@ export function AdminConsole() {
         <aside className="admin-sidebar" aria-label="Studio sections">
           <button
             className={activeView === "loop" ? "active" : ""}
-            onClick={() => setActiveView("loop")}
+            onClick={() => {
+              setActiveView("loop");
+              setSelectedTrackIds(new Set());
+            }}
             type="button"
           >
             <span aria-hidden="true">◉</span>
@@ -781,7 +945,10 @@ export function AdminConsole() {
           </button>
           <button
             className={activeView === "library" ? "active" : ""}
-            onClick={() => setActiveView("library")}
+            onClick={() => {
+              setActiveView("library");
+              setSelectedTrackIds(new Set());
+            }}
             type="button"
           >
             <span aria-hidden="true">♫</span>
@@ -870,7 +1037,9 @@ export function AdminConsole() {
                 </p>
                 <h2>
                   {activeView === "library"
-                    ? `${libraryTotal.toLocaleString()} songs`
+                    ? `${(
+                        apiConnected ? libraryTotal : visibleTracks.length
+                      ).toLocaleString()} songs`
                     : "Playing in this order"}
                 </h2>
               </div>
@@ -880,13 +1049,80 @@ export function AdminConsole() {
                   value={search}
                   onChange={(event) => {
                     setSearch(event.target.value);
-                    if (activeView === "library") setLibraryOffset(0);
+                    if (activeView === "library") {
+                      setLibraryOffset(0);
+                      setSelectedTrackIds(new Set());
+                    }
                   }}
-                  placeholder="Search songs"
-                  aria-label="Search songs"
+                  placeholder="Search title, artist, album, or filename"
+                  aria-label="Search songs by title, artist, album, or filename"
                 />
               </label>
             </div>
+
+            {activeView === "library" && (
+              <div className="library-controls">
+                <div
+                  className="library-filters"
+                  role="group"
+                  aria-label="Filter songs by loop status"
+                >
+                  <span>Show songs</span>
+                  <div>
+                    {(
+                      [
+                        ["all", "All songs"],
+                        ["not-in-loop", "Not in loop"],
+                        ["in-loop", "In loop"],
+                      ] as Array<[LibraryFilter, string]>
+                    ).map(([value, label]) => (
+                      <button
+                        className={libraryFilter === value ? "active" : ""}
+                        type="button"
+                        aria-pressed={libraryFilter === value}
+                        key={value}
+                        onClick={() => {
+                          setLibraryFilter(value);
+                          setLibraryOffset(0);
+                          setSelectedTrackIds(new Set());
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="library-bulk-actions" aria-busy={bulkAdding}>
+                  <label className="select-all-shown">
+                    <input
+                      ref={selectAllRef}
+                      type="checkbox"
+                      checked={allShownSelected}
+                      disabled={
+                        selectableLibraryTracks.length === 0 || bulkAdding
+                      }
+                      onChange={(event) =>
+                        toggleAllShown(event.target.checked)
+                      }
+                    />
+                    <span>Select all shown</span>
+                  </label>
+                  <span className="selection-count" aria-live="polite">
+                    {selectedShownTrackIds.size} selected
+                  </span>
+                  <button
+                    className="add-selected-button"
+                    type="button"
+                    disabled={selectedShownTrackIds.size === 0 || bulkAdding}
+                    onClick={() => void addSelectedToLoop()}
+                  >
+                    {bulkAdding
+                      ? "Adding songs…"
+                      : `Add selected to loop (${selectedShownTrackIds.size})`}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <>
                 {activeView === "loop" &&
@@ -936,7 +1172,7 @@ export function AdminConsole() {
                   {visibleTracks.length > 0 ? (
                     renderedTracks.map((track, index) => (
                     <div
-                      className={`track-row ${draggedTrackId === track.id ? "dragging" : ""}`}
+                      className={`track-row ${draggedTrackId === track.id ? "dragging" : ""} ${selectedShownTrackIds.has(track.id) ? "selected" : ""}`}
                       key={track.id}
                       draggable={loopReorderEnabled}
                       onDragStart={() => setDraggedTrackId(track.id)}
@@ -959,7 +1195,24 @@ export function AdminConsole() {
                           ⠿
                         </button>
                       ) : (
-                        <span aria-hidden="true" />
+                        <label className="track-select">
+                          <input
+                            type="checkbox"
+                            checked={selectedShownTrackIds.has(track.id)}
+                            disabled={loopTrackIds.has(track.id) || bulkAdding}
+                            onChange={(event) =>
+                              toggleTrackSelection(
+                                track.id,
+                                event.target.checked,
+                              )
+                            }
+                          />
+                          <span className="sr-only">
+                            {loopTrackIds.has(track.id)
+                              ? `${track.title} is already in the loop`
+                              : `Select ${track.title}`}
+                          </span>
+                        </label>
                       )}
                       <div className="track-identity">
                         <span className="mini-art" aria-hidden="true">
@@ -988,11 +1241,9 @@ export function AdminConsole() {
                               type="button"
                               onClick={() => void addToLoop(track)}
                               title="Add to the main loop"
-                              disabled={tracks.some(
-                                (entry) => entry.id === track.id,
-                              )}
+                              disabled={loopTrackIds.has(track.id) || bulkAdding}
                             >
-                              {tracks.some((entry) => entry.id === track.id)
+                              {loopTrackIds.has(track.id)
                                 ? "In loop"
                                 : "Add to loop"}
                             </button>
@@ -1050,17 +1301,42 @@ export function AdminConsole() {
                   ) : (
                     <div className="library-empty-state">
                       <span aria-hidden="true">♫</span>
-                      <h3>Your library is ready for its first song.</h3>
-                      <p>
-                        Upload MP3s here. The station prepares their volume
-                        automatically, then you choose Add to loop or Play now.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        Choose MP3 files
-                      </button>
+                      {activeView === "library" &&
+                      (search.trim() || libraryFilter !== "all") ? (
+                        <>
+                          <h3>No songs match this view.</h3>
+                          <p>
+                            Try another search, or show all songs in the
+                            library.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearch("");
+                              setLibraryFilter("all");
+                              setLibraryOffset(0);
+                              setSelectedTrackIds(new Set());
+                            }}
+                          >
+                            Clear search and filters
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <h3>Your library is ready for its first song.</h3>
+                          <p>
+                            Upload MP3s here. The station prepares their volume
+                            automatically, then you choose Add to loop or Play
+                            now.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                          >
+                            Choose MP3 files
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1074,11 +1350,12 @@ export function AdminConsole() {
                       <button
                         type="button"
                         disabled={libraryOffset === 0}
-                        onClick={() =>
+                        onClick={() => {
+                          setSelectedTrackIds(new Set());
                           setLibraryOffset((current) =>
                             Math.max(0, current - LIBRARY_PAGE_SIZE),
-                          )
-                        }
+                          );
+                        }}
                       >
                         Previous
                       </button>
@@ -1095,11 +1372,12 @@ export function AdminConsole() {
                         disabled={
                           libraryOffset + LIBRARY_PAGE_SIZE >= libraryTotal
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          setSelectedTrackIds(new Set());
                           setLibraryOffset(
                             (current) => current + LIBRARY_PAGE_SIZE,
-                          )
-                        }
+                          );
+                        }}
                       >
                         Next page
                       </button>
