@@ -4,10 +4,17 @@ import {
   waitForRtpFlow,
 } from "./webrtc-health";
 
+type TurnCredentials = {
+  urls: string[];
+  username: string;
+  credential: string;
+};
+
 type WhipPublisherOptions = {
   url: string;
   token: string;
   stream: MediaStream;
+  turn: TurnCredentials;
   onDisconnected: (message: string) => void;
 };
 
@@ -68,7 +75,14 @@ export class WhipPublisher {
       throw new Error("This browser does not support live microphone broadcasting.");
     }
     const peer = new RTCPeerConnection({
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        {
+          urls: this.options.turn.urls,
+          username: this.options.turn.username,
+          credential: this.options.turn.credential,
+        },
+      ],
     });
     this.peer = peer;
     for (const track of this.options.stream.getAudioTracks()) {

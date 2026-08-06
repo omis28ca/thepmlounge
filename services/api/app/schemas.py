@@ -315,17 +315,26 @@ class StudioConfigUpdate(StrictModel):
     mic_hotkey: str = Field(min_length=1, max_length=100)
 
 
+class TurnCredentialsView(StrictModel):
+    urls: list[str]
+    username: str
+    credential: str
+    expires_at: datetime
+
+
 class StudioSessionView(StrictModel):
     session_id: uuid.UUID
     publish_token: str
     whip_url: str
     expires_at: datetime
+    turn: TurnCredentialsView
 
 
 class StudioMonitorTokenView(StrictModel):
     token: str
     whep_url: str
     expires_at: datetime
+    turn: TurnCredentialsView
 
 
 class StudioSessionHeartbeat(StrictModel):

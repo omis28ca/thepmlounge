@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
@@ -45,6 +45,7 @@ from app.schemas import (
     TrackPage,
     TrackPatch,
     TrackSummary,
+    TurnCredentialsView,
     UploadCompleteRequest,
     UploadInitiateRequest,
     UploadInitiateResponse,
@@ -66,6 +67,7 @@ from app.services.studio import (
     close_studio_session,
     create_monitor_token,
     create_publish_token,
+    create_turn_credentials,
     get_studio_state,
     heartbeat_studio_session,
     read_studio_snapshot,
@@ -143,6 +145,16 @@ async def save_studio_config(
         )
 
 
+def _turn_credentials(settings, subject: str) -> TurnCredentialsView:
+    username, credential, expires_at = create_turn_credentials(settings, subject=subject)
+    return TurnCredentialsView(
+        urls=list(settings.turn_url_list),
+        username=username,
+        credential=credential,
+        expires_at=datetime.fromtimestamp(expires_at, tz=UTC),
+    )
+
+
 @router.post("/studio/session", response_model=StudioSessionView, status_code=201)
 async def create_studio_session(
     request: Request,
@@ -169,6 +181,7 @@ async def create_studio_session(
             publish_token=token,
             whip_url="/studio-webrtc/studio-mic/whip",
             expires_at=expires_at,
+            turn=_turn_credentials(request.app.state.settings, identity.subject),
         )
 
 
@@ -185,6 +198,7 @@ async def create_studio_monitor_token(
         token=token,
         whep_url="/studio-webrtc/studio-program/whep",
         expires_at=expires_at,
+        turn=_turn_credentials(request.app.state.settings, identity.subject),
     )
 
 

@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     studio_monitor_token_ttl_seconds: int = Field(default=300, ge=60, le=900)
     studio_session_timeout_seconds: int = Field(default=12, ge=6, le=60)
 
+    turn_shared_secret: SecretStr = SecretStr("development-turn-shared-secret-value")
+    turn_credential_ttl_seconds: int = Field(default=300, ge=60, le=3600)
+    turn_urls: str = (
+        "turn:admin.zoomblackmagic.com:3478?transport=udp,"
+        "turn:admin.zoomblackmagic.com:3478?transport=tcp"
+    )
+
     loudness_target_lufs: float = Field(default=-14.0, ge=-24.0, le=-8.0)
     true_peak_target_dbfs: float = Field(default=-1.0, ge=-6.0, le=-0.1)
     recognition_accept_confidence: float = Field(default=0.72, ge=0.5, le=1.0)
@@ -112,6 +119,8 @@ class Settings(BaseSettings):
                 raise ValueError("STUDIO_PUBLISH_TOKEN_SECRET must contain at least 32 characters")
             if len(self.studio_reader_password.get_secret_value()) < 32:
                 raise ValueError("STUDIO_READER_PASSWORD must contain at least 32 characters")
+            if len(self.turn_shared_secret.get_secret_value()) < 32:
+                raise ValueError("TURN_SHARED_SECRET must contain at least 32 characters")
         if self.allowed_admin_origin and (
             not self.allowed_admin_origin.startswith(("https://", "http://localhost:"))
             or self.allowed_admin_origin.endswith("/")
@@ -134,6 +143,10 @@ class Settings(BaseSettings):
     @property
     def sync_database_url(self) -> str:
         return self.database_url.replace("+asyncpg", "+psycopg").replace("+aiosqlite", "")
+
+    @property
+    def turn_url_list(self) -> tuple[str, ...]:
+        return tuple(item.strip() for item in self.turn_urls.split(",") if item.strip())
 
 
 @lru_cache

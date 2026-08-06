@@ -252,6 +252,23 @@ def create_monitor_token(
     return f"{encoded}.{_b64url_encode(signature)}", expires_at
 
 
+def create_turn_credentials(
+    settings: Settings,
+    *,
+    subject: str,
+) -> tuple[str, str, int]:
+    expires_at = int(utcnow().timestamp()) + settings.turn_credential_ttl_seconds
+    username = f"{expires_at}:{subject}"
+    credential = base64.b64encode(
+        hmac.new(
+            settings.turn_shared_secret.get_secret_value().encode("utf-8"),
+            username.encode("utf-8"),
+            hashlib.sha1,
+        ).digest()
+    ).decode("ascii")
+    return username, credential, expires_at
+
+
 def verify_publish_token(settings: Settings, token: str) -> dict[str, str | int]:
     try:
         encoded, supplied_signature = token.split(".", 1)

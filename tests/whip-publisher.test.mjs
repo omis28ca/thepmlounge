@@ -93,6 +93,7 @@ test("closing during WHIP signaling closes locally and deletes the late session 
     url: "/studio-webrtc/studio-mic/whip",
     token: "publish-token",
     stream: { getAudioTracks: () => [{}] },
+    turn: { urls: ["turn:example.test:3478"], username: "user", credential: "secret" },
     onDisconnected: () => {},
   });
   const connecting = publisher.connect();

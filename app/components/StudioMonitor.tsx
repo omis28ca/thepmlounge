@@ -13,6 +13,7 @@ type MonitorToken = {
   token: string;
   whep_url: string;
   expires_at: string;
+  turn: { urls: string[]; username: string; credential: string };
 };
 
 type MonitorStatus =
@@ -255,6 +256,7 @@ export function StudioMonitor({ micLive }: { micLive: boolean }) {
         const receiver = new WhepReceiver({
           url: session.whep_url,
           token: session.token,
+          turn: session.turn,
           onDisconnected: () => {
             if (sequence === connectionSequenceRef.current) {
               connectionSequenceRef.current += 1;

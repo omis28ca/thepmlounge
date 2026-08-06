@@ -23,6 +23,7 @@ type StudioSession = {
   publish_token: string;
   whip_url: string;
   expires_at: string;
+  turn: { urls: string[]; username: string; credential: string };
 };
 
 type MicStatus =
@@ -601,6 +602,7 @@ export function StudioMicBar({
         const publisher = new WhipPublisher({
           url: studioSession.whip_url,
           token: studioSession.publish_token,
+          turn: studioSession.turn,
           stream,
           onDisconnected: (failure) => {
             if (holdLatchRef.current.isHeld(generation)) {

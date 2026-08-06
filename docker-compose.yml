@@ -37,6 +37,9 @@ x-api-environment: &api-environment
   STUDIO_PUBLISH_TOKEN_TTL_SECONDS: "${STUDIO_PUBLISH_TOKEN_TTL_SECONDS:-3600}"
   STUDIO_MONITOR_TOKEN_TTL_SECONDS: "${STUDIO_MONITOR_TOKEN_TTL_SECONDS:-300}"
   STUDIO_SESSION_TIMEOUT_SECONDS: "${STUDIO_SESSION_TIMEOUT_SECONDS:-12}"
+  TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:?Set a 32+ character TURN_SHARED_SECRET}
+  TURN_CREDENTIAL_TTL_SECONDS: "${TURN_CREDENTIAL_TTL_SECONDS:-300}"
+  TURN_URLS: ${TURN_URLS:-turn:admin.zoomblackmagic.com:3478?transport=udp,turn:admin.zoomblackmagic.com:3478?transport=tcp}
 
 x-controller-environment: &controller-environment
   API_BASE_URL: http://api:8000
@@ -440,6 +443,45 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
+
+  coturn:
+    <<: *service-security
+    image: coturn/coturn:4.6.2-alpine
+    profiles: ["development-stream", "production-stream"]
+    command:
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      - --realm=${PUBLIC_DOMAIN:-zoomblackmagic.com}
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SHARED_SECRET:?Set a 32+ character TURN_SHARED_SECRET}
+      - --external-ip=${TURN_EXTERNAL_IP:?Set TURN_EXTERNAL_IP as public-ip/172.29.10.19}
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --no-multicast-peers
+      - --log-file=stdout
+      - --simple-log
+      - --fingerprint
+      # Keep the relay off every internal subnet - it must only reach the
+      # public internet, never loopback, link-local/metadata, or Docker networks.
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49160-49200:49160-49200/udp"
+    networks:
+      app:
+        ipv4_address: 172.29.10.19
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /var/lib/coturn:size=16m,mode=0700
 
   playout-init:
     image: alpine:3.24.0
