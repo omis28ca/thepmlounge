@@ -32,8 +32,13 @@ Caddy publishes HTTP/HTTPS. MediaMTX publishes only TCP/UDP 8189 for WebRTC ICE;
 its signaling endpoint stays behind the API's own session check. PostgreSQL,
 MinIO, the API, and playout services stay on private Docker networks. The
 development Icecast port binds to `127.0.0.1` only. If the host is behind NAT,
-set `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` to its public DNS name or public IP and
-forward both 8189 protocols to the Docker host.
+set `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` to its **raw public IP** and forward
+both 8189 protocols to the Docker host. Use the IP, not a hostname: Caddy
+registers a Docker network alias for every domain this stack serves
+(`PUBLIC_DOMAIN`, `ADMIN_DOMAIN`, and the rest), so any container on the same
+network - including mediamtx - resolves those hostnames to Caddy's internal
+address instead of the real public IP, which silently breaks every WebRTC
+candidate mediamtx builds from it.
 
 ## Secrets and configuration
 
@@ -196,6 +201,22 @@ host firewall, cloud firewall, and any upstream router all pass both TCP and UDP
 8189 to the Docker host and that `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` resolves to
 that host. Caddy carries only the HTTPS signaling path; the encrypted WebRTC
 media packets use port 8189 directly.
+
+If `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` is set to any hostname this stack
+serves rather than a raw IP, verify it doesn't actually resolve to Caddy from
+inside the Docker network - that misconfiguration lets mediamtx start and
+sessions connect, but every one times out with "deadline exceeded while
+waiting connection" and coturn (if in use) logs `A peer IP <address> denied`
+for Caddy's internal address, since it's correctly refusing to relay to it:
+
+```bash
+docker run --rm --network zoom-black-magic_app alpine:3.24.0 \
+  sh -c 'getent hosts '"$MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS"
+```
+
+If that prints Caddy's `app` network address (`172.29.10.2` by default)
+instead of the real public IP, switch `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` to
+the raw public IP and recreate `mediamtx`.
 
 If sessions connect but the browser reports "ICE failed, add a TURN server"
 (Firefox) or every session in `docker compose logs mediamtx` ends with

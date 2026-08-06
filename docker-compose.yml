@@ -274,7 +274,8 @@ services:
     image: bluenviron/mediamtx:1.19.3
     profiles: ["development-stream", "production-stream"]
     environment:
-      MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS:-admin.zoomblackmagic.com}
+      # Must be a raw IP, not a hostname this stack serves - see .env.example.
+      MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS:?Set MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS to this host's raw public IP}
       MTX_WEBRTCALLOWORIGINS: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
     ports:
       - "8189:8189/udp"
