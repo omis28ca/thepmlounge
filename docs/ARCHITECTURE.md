@@ -18,6 +18,8 @@ flowchart LR
     Caddy --> Auth[Authelia OIDC + MFA]
     Caddy --> API[FastAPI control plane]
     Web -->|WebRTC microphone| MediaMTX[MediaMTX gateway]
+    Web -.->|TURN relay if STUN can't traverse NAT| Coturn[Self-hosted TURN]
+    Coturn -.-> MediaMTX
     Caddy --> MinIO[(Private MinIO)]
     API --> Postgres[(PostgreSQL)]
     API --> MinIO
@@ -68,11 +70,15 @@ microphone with the large on-screen control or a configurable keyboard shortcut.
 The shortcut works while the protected studio tab has focus, avoiding unsafe
 system-wide hooks or extra desktop software.
 
-The browser publishes only the microphone to MediaMTX over WebRTC. Liquidsoap
-receives it on the private Docker network and performs the actual station mix:
-music ramps down quickly, the voice is gated and normalized, and music restores
-more gently when the microphone ends. This happens before the MP3 stream is sent
-to Radioca.st, so every listener hears the same mix.
+The browser publishes only the microphone to MediaMTX over WebRTC, through a
+self-hosted TURN relay (`coturn`) when STUN alone can't traverse the DJ's
+network. Liquidsoap receives the microphone on the private Docker network and
+performs the actual station mix: music ramps down quickly, the voice is
+normalized, and music restores more gently when the microphone ends. Noise
+gating is intentionally not applied — every build tried has crashed the
+Liquidsoap process outright on this source (see `docs/DEPLOYMENT.md` for the
+evidence trail) rather than just gating badly. This happens before the MP3
+stream is sent to Radioca.st, so every listener hears the same mix.
 
 For timing, Liquidsoap also branches the post-duck music bed before adding the
 microphone, encodes that mix-minus cue as 48 kHz Opus in MPEG-TS, and sends it by
@@ -150,6 +156,12 @@ changes are written to the audit trail.
   the stack. Monitor playback uses a distinct five-minute HMAC token scoped only
   to `read`, `studio-program`, and `webrtc`; Caddy never exposes the MediaMTX
   signaling endpoint without the protected admin session in front of it.
+- The TURN relay issues short-lived, HMAC-derived credentials (coturn's
+  `static-auth-secret` convention) from the same session endpoints as the
+  WHIP/WHEP tokens above, rather than a fixed shared password reaching the
+  browser. The relay itself is restricted from forwarding to loopback,
+  link-local/metadata, or any of this stack's private Docker subnets, so an
+  authenticated TURN session cannot be used to reach internal-only services.
 
 ## Persistence and backup unit
 

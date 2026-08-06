@@ -13,11 +13,18 @@ same host rather than a third-party provider.
 - one newly generated owner password hash
 - random database, MinIO, session, OIDC, playout and Icecast source/admin secrets
 - unrelated Live Studio publisher-token and internal MediaMTX reader secrets
+- a random TURN shared secret, and this host's public IP for the self-hosted
+  TURN relay that lets the Studio microphone and monitor work through NAT
+  types STUN alone can't traverse (see `TURN_SHARED_SECRET` and
+  `TURN_EXTERNAL_IP` in `.env.example`)
 - optional AcoustID and AudD credentials
 - backup destinations for PostgreSQL, MinIO and authentication material
 
 Use `.env.example` and `infra/README.md` as the authoritative setup checklist.
-Never copy secrets into the repository.
+Never copy secrets into the repository. For changes to an already-running
+deployment, use [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) instead of improvising
+a redeploy — it covers per-service risk, required pre-deploy tests, and a
+network-configuration invariant that a host reboot depends on.
 
 ## Safe migration order
 

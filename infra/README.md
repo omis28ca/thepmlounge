@@ -17,6 +17,11 @@ requires an exact confirmation value.
 - Reliable outbound HTTPS, working DNS, synchronized system time, and TCP ports
   80, 443, and 8189 plus UDP port 8189 reachable from the internet. Port 8189 is
   the WebRTC media path for the browser microphone and private Studio monitor.
+- TCP and UDP port 3478, plus UDP ports 49160-49200, reachable from the
+  internet for the self-hosted TURN relay (`coturn`). STUN alone cannot
+  traverse every NAT type the Studio's browser clients sit behind; without a
+  reachable TURN relay, WebRTC sessions connect but time out with "deadline
+  exceeded while waiting connection" and no audio ever flows.
 - DNS records for the public, admin, auth, and uploads hostnames pointing to the
   server.
 - An SMTP account that can send the first MFA enrollment notification.
@@ -51,7 +56,12 @@ forward both 8189 protocols to the Docker host.
    values. This avoids both URI parsing and Compose interpolation ambiguity.
    Generate `STUDIO_PUBLISH_TOKEN_SECRET` the same way. Set an unrelated random
    `STUDIO_READER_PASSWORD`; this authenticates only Liquidsoap's private RTSP
-   connection to MediaMTX.
+   connection to MediaMTX. Generate `TURN_SHARED_SECRET` the same way too; it
+   must match on both the `api` and `coturn` sides, which it does automatically
+   since both read the same `.env` value. Set `TURN_EXTERNAL_IP` to
+   `<this host's public IP>/172.29.10.19` (the second half is coturn's fixed
+   address on the `app` network from `docker-compose.yml` — don't change one
+   without the other).
 5. Generate the owner password with Authelia's Argon2id password-hash command,
    then base64-encode the complete PHC digest into
    `ADMIN_PASSWORD_HASH_B64`.
@@ -176,6 +186,15 @@ host firewall, cloud firewall, and any upstream router all pass both TCP and UDP
 8189 to the Docker host and that `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` resolves to
 that host. Caddy carries only the HTTPS signaling path; the encrypted WebRTC
 media packets use port 8189 directly.
+
+If sessions connect but the browser reports "ICE failed, add a TURN server"
+(Firefox) or every session in `docker compose logs mediamtx` ends with
+`deadline exceeded while waiting connection`, STUN alone isn't enough for
+that client's network (commonly symmetric or carrier-grade NAT) and the
+`coturn` relay isn't reachable. Confirm `coturn` is running and healthy, and
+that port 3478 (TCP+UDP) and 49160-49200/UDP are actually forwarded, not just
+8189 — a firewall change that only opened 8189 will fix the DJ mic/monitor
+for clients behind simple NAT but not for clients that need the TURN relay.
 
 Stop the rehearsal profile before production:
 
