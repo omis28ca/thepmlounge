@@ -76,17 +76,19 @@ studio_mic =
     studio_mic_url
   )
 studio_mic = stereo(id="studio_mic_stereo", studio_mic)
-studio_mic = filter.rc(id="studio_mic_highpass", mode="high", frequency=80., studio_mic)
-studio_mic =
-  gate(
-    id="studio_mic_gate",
-    attack=8.,
-    hold=220.,
-    range=-60.,
-    release=300.,
-    threshold=-46.,
-    studio_mic
-  )
+# filter.rc() (an 80Hz highpass) is deliberately not used here: it silently
+# reduced this fallible, frequently-restarting RTSP source to near-total
+# silence (~-70dBFS from real speech-level input), confirmed by tapping the
+# signal before and after it. amplify() and normalize() (mathematically
+# bounded to +/-6dB) were ruled out first. Re-add a highpass only through an
+# operator confirmed safe on a source that restarts this often, if the very
+# low-frequency rumble it targets turns out to matter in practice.
+# gate() is deliberately not used here: every production crash traced back to
+# an identical recursive Gate.gate#generate_frame -> frame_position loop that
+# blows the stack, fatal to the whole process. studio_mic is fallible and
+# flips ready/not-ready constantly (idle 404s between live sessions), which
+# looks to be the trigger. Re-add noise gating only after that's confirmed
+# fixed or worked around (e.g. gating a pre-mksafe'd, always-ready source).
 studio_mic =
   normalize(
     id="studio_mic_voice_level",
