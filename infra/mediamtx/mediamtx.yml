@@ -25,8 +25,11 @@ webrtc: true
 webrtcAddress: :8889
 webrtcEncryption: false
 webrtcAllowOrigins: ["*"]
-webrtcLocalUDPAddress: :8189
-webrtcLocalTCPAddress: :8189
+# 8190, not the template default 8189: that port is already bound by the
+# zoomblackmagic.com station's mediamtx on this host, and this must match the
+# host-published port exactly (see docker-compose.yml's mediamtx service).
+webrtcLocalUDPAddress: :8190
+webrtcLocalTCPAddress: :8190
 webrtcIPsFromInterfaces: false
 webrtcAdditionalHosts: []
 
@@ -38,5 +41,5 @@ paths:
   studio-program:
     # Liquidsoap sends the post-duck music-only cue over the private playout
     # network. This UDP listener is not published on the Docker host.
-    source: udp+mpegts://172.29.30.2:10000
+    source: udp+mpegts://172.31.30.2:10000
     maxReaders: 2

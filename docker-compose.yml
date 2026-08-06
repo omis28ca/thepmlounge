@@ -1,4 +1,4 @@
-name: zoom-black-magic
+name: thepmlounge
 
 x-service-security: &service-security
   security_opt:
@@ -63,45 +63,11 @@ x-controller-environment: &controller-environment
   EXTERNAL_STREAM_HEALTH_TIMEOUT_SECONDS: "${EXTERNAL_STREAM_HEALTH_TIMEOUT_SECONDS:-5}"
 
 services:
-  caddy:
-    <<: *service-security
-    build:
-      context: ./infra/caddy
-      dockerfile: Dockerfile
-    environment:
-      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
-      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-zoomblackmagic.com}
-      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
-      UPLOADS_DOMAIN: ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
-      STREAM_DOMAIN: ${STREAM_DOMAIN:-stream.zoomblackmagic.com}
-      S3_BUCKET: ${S3_BUCKET:-zoom-media}
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    volumes:
-      - caddy_data:/data
-      - caddy_config:/config
-    networks:
-      edge:
-      app:
-        ipv4_address: 172.29.10.2
-        aliases:
-          - ${PUBLIC_DOMAIN:-zoomblackmagic.com}
-          - ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
-          - ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
-          - ${STREAM_DOMAIN:-stream.zoomblackmagic.com}
-    depends_on:
-      web:
-        condition: service_healthy
-      api:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
-      interval: 20s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
+  # No caddy service here: port 80/443 on this host are already owned by the
+  # zoomblackmagic.com station's Caddy container. That shared Caddy (in
+  # /home/pmadmin/zoomblackmagic) reverse-proxies music/musicadmin/musicuploads/
+  # stream.thepmlounge.com into this stack's web/api/minio/mediamtx/
+  # icecast-production over the external `edge_shared` network below.
 
   web:
     <<: *service-security
@@ -112,11 +78,25 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: "3000"
+      # Read server-side in app/lib/branding.ts so station text (name, genre,
+      # tagline, initials) is configurable per deployment with just a
+      # container restart, not a rebuild - this codebase serves more than
+      # one station on this host.
+      STATION_NAME: ${STATION_NAME:-Zoom Black Magic}
+      STATION_GENRE: ${STATION_GENRE:-Jazz Soul R&B}
+      STATION_DESCRIPTION: ${STATION_DESCRIPTION:-Zoom Black Magic Radio}
+      STATION_TAGLINE: ${STATION_TAGLINE:-On Air. All Night Long.}
+      STATION_INITIALS: ${STATION_INITIALS:-}
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-zoomblackmagic.com}
+      PUBLIC_STREAM_URL: ${PUBLIC_STREAM_URL:-https://${STREAM_DOMAIN:-stream.zoomblackmagic.com}/stream}
     expose:
       - "3000"
     networks:
       app:
-        ipv4_address: 172.29.10.10
+        ipv4_address: 172.31.10.10
+      edge_shared:
+        aliases:
+          - pmlounge-web
     healthcheck:
       test:
         [
@@ -144,8 +124,11 @@ services:
       - "8000"
     networks:
       app:
-        ipv4_address: 172.29.10.3
+        ipv4_address: 172.31.10.3
       data:
+      edge_shared:
+        aliases:
+          - pmlounge-api
     depends_on:
       postgres:
         condition: service_healthy
@@ -178,13 +161,11 @@ services:
     command: ["python", "-m", "app.worker.main"]
     networks:
       app:
-        ipv4_address: 172.29.10.18
+        ipv4_address: 172.31.10.18
       data:
     depends_on:
       api:
         condition: service_healthy
-      caddy:
-        condition: service_started
     read_only: true
     tmpfs:
       - /tmp:size=4g,mode=1777
@@ -229,8 +210,11 @@ services:
       - minio_data:/data
     networks:
       app:
-        ipv4_address: 172.29.10.11
+        ipv4_address: 172.31.10.11
       data:
+      edge_shared:
+        aliases:
+          - pmlounge-minio
     healthcheck:
       test:
         [
@@ -278,15 +262,23 @@ services:
       MTX_WEBRTCADDITIONALHOSTS: ${MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS:?Set MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS to this host's raw public IP}
       MTX_WEBRTCALLOWORIGINS: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
     ports:
-      - "8189:8189/udp"
-      - "8189:8189/tcp"
+      # 8190, not 8189: that port is already bound by the zoomblackmagic.com
+      # station's mediamtx on this host. mediamtx.yml's webrtcLocalUDPAddress/
+      # webrtcLocalTCPAddress must match this host port exactly, since mediamtx
+      # advertises that internal port literally in the WebRTC ICE candidates
+      # it builds - a host:container port remap alone would silently break them.
+      - "8190:8190/udp"
+      - "8190:8190/tcp"
     volumes:
       - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
     networks:
       app:
-        ipv4_address: 172.29.10.14
+        ipv4_address: 172.31.10.14
       playout:
-        ipv4_address: 172.29.30.2
+        ipv4_address: 172.31.30.2
+      edge_shared:
+        aliases:
+          - pmlounge-mediamtx
     depends_on:
       api:
         condition: service_healthy
@@ -298,14 +290,16 @@ services:
     <<: *service-security
     image: coturn/coturn:4.6.2-alpine
     profiles: ["development-stream", "production-stream"]
+    # Port 3478 and 49160-49200 are already bound by the zoomblackmagic.com
+    # station's coturn on this host, so this instance uses 3479/49201-49241.
     command:
-      - --listening-port=3478
-      - --min-port=49160
-      - --max-port=49200
+      - --listening-port=3479
+      - --min-port=49201
+      - --max-port=49241
       - --realm=${PUBLIC_DOMAIN:-zoomblackmagic.com}
       - --use-auth-secret
       - --static-auth-secret=${TURN_SHARED_SECRET:?Set a 32+ character TURN_SHARED_SECRET}
-      - --external-ip=${TURN_EXTERNAL_IP:?Set TURN_EXTERNAL_IP as public-ip/172.29.10.19}
+      - --external-ip=${TURN_EXTERNAL_IP:?Set TURN_EXTERNAL_IP as public-ip/172.31.10.19}
       - --no-cli
       - --no-tls
       - --no-dtls
@@ -322,12 +316,12 @@ services:
       - --denied-peer-ip=172.16.0.0-172.31.255.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
     ports:
-      - "3478:3478/udp"
-      - "3478:3478/tcp"
-      - "49160-49200:49160-49200/udp"
+      - "3479:3479/udp"
+      - "3479:3479/tcp"
+      - "49201-49241:49201-49241/udp"
     networks:
       app:
-        ipv4_address: 172.29.10.19
+        ipv4_address: 172.31.10.19
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
@@ -361,9 +355,12 @@ services:
       - "8000"
     networks:
       app:
-        ipv4_address: 172.29.10.17
+        ipv4_address: 172.31.10.17
       playout:
-        ipv4_address: 172.29.30.3
+        ipv4_address: 172.31.30.3
+      edge_shared:
+        aliases:
+          - pmlounge-icecast
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/status-json.xsl"]
       interval: 10s
@@ -389,7 +386,7 @@ services:
       - "127.0.0.1:${DEV_ICECAST_PORT:-8000}:8000"
     networks:
       playout:
-        ipv4_address: 172.29.30.10
+        ipv4_address: 172.31.30.10
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/status-json.xsl"]
       interval: 10s
@@ -425,7 +422,7 @@ services:
       - playout_runtime:/run/zbm-playout
     networks:
       playout:
-        ipv4_address: 172.29.30.11
+        ipv4_address: 172.31.30.11
     depends_on:
       playout-init:
         condition: service_completed_successfully
@@ -455,10 +452,10 @@ services:
       - playout_runtime:/run/zbm-playout
     networks:
       app:
-        ipv4_address: 172.29.10.15
+        ipv4_address: 172.31.10.15
       data:
       playout:
-        ipv4_address: 172.29.30.12
+        ipv4_address: 172.31.30.12
     depends_on:
       api:
         condition: service_healthy
@@ -511,7 +508,7 @@ services:
       - playout_runtime:/run/zbm-playout
     networks:
       playout:
-        ipv4_address: 172.29.30.5
+        ipv4_address: 172.31.30.5
     depends_on:
       playout-init:
         condition: service_completed_successfully
@@ -543,10 +540,10 @@ services:
       - playout_runtime:/run/zbm-playout
     networks:
       app:
-        ipv4_address: 172.29.10.16
+        ipv4_address: 172.31.10.16
       data:
       playout:
-        ipv4_address: 172.29.30.4
+        ipv4_address: 172.31.30.4
     depends_on:
       api:
         condition: service_healthy
@@ -571,24 +568,28 @@ services:
       start_period: 30s
 
 networks:
-  edge:
   app:
     ipam:
       config:
-        - subnet: 172.29.10.0/24
+        - subnet: 172.31.10.0/24
   data:
     internal: true
     ipam:
       config:
-        - subnet: 172.29.20.0/24
+        - subnet: 172.31.20.0/24
   playout:
     ipam:
       config:
-        - subnet: 172.29.30.0/24
+        - subnet: 172.31.30.0/24
+  # Pre-created once with: docker network create --subnet 172.28.0.0/24 radio_edge_shared
+  # Shared with the zoomblackmagic.com station's Caddy container so it can
+  # reverse-proxy into this stack without either stack running its own
+  # Caddy on the host's single 80/443.
+  edge_shared:
+    external: true
+    name: radio_edge_shared
 
 volumes:
-  caddy_config:
-  caddy_data:
   minio_data:
   playout_runtime:
   playout_state:
