@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from app.config import Settings, get_settings
 from app.db import make_engine, make_session_factory
-from app.routers import admin, health, internal, public, studio_internal
+from app.routers import admin, auth, health, internal, public, studio_internal
 from app.security import RequestContextMiddleware
 from app.services.storage import ObjectStorage
 
@@ -42,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.include_router(health.router)
     application.include_router(public.router, prefix="/api")
+    application.include_router(auth.router, prefix="/api")
     application.include_router(admin.router, prefix="/api")
     application.include_router(internal.router, prefix="/api")
     application.include_router(studio_internal.router, prefix="/api")

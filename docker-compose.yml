@@ -14,11 +14,11 @@ x-api-environment: &api-environment
   S3_SECRET_ACCESS_KEY: ${MINIO_APP_SECRET_KEY:?Set MINIO_APP_SECRET_KEY}
   S3_BUCKET: ${S3_BUCKET:-zoom-media}
   S3_FORCE_PATH_STYLE: "true"
-  TRUSTED_PROXY_CIDRS: 172.29.10.2/32
-  PROXY_IDENTITY_HEADER: X-Authenticated-User
-  PROXY_GROUPS_HEADER: X-Authenticated-Groups
   REQUIRED_ADMIN_GROUP: zbm-admin
-  ADMIN_SUBJECT: ${ADMIN_USERNAME:-owner}
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-owner}
+  ADMIN_PASSWORD_HASH_B64: ${ADMIN_PASSWORD_HASH_B64:?Set ADMIN_PASSWORD_HASH_B64}
+  JWT_SECRET: ${JWT_SECRET:?Set a 32+ character JWT_SECRET}
+  JWT_EXPIRE_MINUTES: "${JWT_EXPIRE_MINUTES:-480}"
   ALLOWED_ADMIN_ORIGIN: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
   DEV_AUTH_BYPASS: "false"
   PLAYOUT_API_TOKEN: ${PLAYOUT_API_TOKEN:?Set a 32+ character PLAYOUT_API_TOKEN}
@@ -72,7 +72,6 @@ services:
       ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
       PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-zoomblackmagic.com}
       ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
-      AUTH_DOMAIN: ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
       UPLOADS_DOMAIN: ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
       STREAM_DOMAIN: ${STREAM_DOMAIN:-stream.zoomblackmagic.com}
       S3_BUCKET: ${S3_BUCKET:-zoom-media}
@@ -90,15 +89,12 @@ services:
         aliases:
           - ${PUBLIC_DOMAIN:-zoomblackmagic.com}
           - ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
-          - ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
           - ${UPLOADS_DOMAIN:-uploads.zoomblackmagic.com}
           - ${STREAM_DOMAIN:-stream.zoomblackmagic.com}
     depends_on:
       web:
         condition: service_healthy
       api:
-        condition: service_healthy
-      authelia:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
@@ -206,7 +202,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Set POSTGRES_SUPERUSER_PASSWORD}
       POSTGRES_DB: postgres
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
-      AUTHELIA_DB_PASSWORD: ${AUTHELIA_DB_PASSWORD:?Set AUTHELIA_DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/00-create-databases.sh:/docker-entrypoint-initdb.d/00-create-databases.sh:ro
@@ -273,152 +268,6 @@ services:
     depends_on:
       minio:
         condition: service_healthy
-
-  valkey:
-    <<: *service-security
-    image: valkey/valkey:8.1.9-alpine3.24
-    environment:
-      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
-    command:
-      - /bin/sh
-      - -ec
-      - exec valkey-server --appendonly yes --requirepass "$$VALKEY_PASSWORD"
-    volumes:
-      - valkey_data:/data
-    networks:
-      - data
-    healthcheck:
-      test: ["CMD-SHELL", "valkey-cli --no-auth-warning -a \"$$VALKEY_PASSWORD\" ping | grep -q PONG"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
-  auth-secrets-init:
-    image: alpine:3.24.0
-    restart: "no"
-    security_opt:
-      - no-new-privileges:true
-    environment:
-      ADMIN_PASSWORD_HASH_B64: ${ADMIN_PASSWORD_HASH_B64:?Set ADMIN_PASSWORD_HASH_B64}
-      OIDC_CLIENT_SECRET_DIGEST_B64: ${OIDC_CLIENT_SECRET_DIGEST_B64:?Set OIDC_CLIENT_SECRET_DIGEST_B64}
-      AUTHELIA_OIDC_PRIVATE_KEY_B64: ${AUTHELIA_OIDC_PRIVATE_KEY_B64:?Set AUTHELIA_OIDC_PRIVATE_KEY_B64}
-      ADMIN_USERNAME: ${ADMIN_USERNAME:-owner}
-      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Station Owner}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
-    command: ["/bin/sh", "/bootstrap/decode-secrets.sh"]
-    volumes:
-      - ./infra/authelia/decode-secrets.sh:/bootstrap/decode-secrets.sh:ro
-      - auth_runtime:/runtime
-
-  authelia:
-    <<: *service-security
-    image: authelia/authelia:4.39.20
-    environment:
-      X_AUTHELIA_CONFIG_FILTERS: template
-      AUTHELIA_SESSION_SECRET: ${AUTHELIA_SESSION_SECRET:?Set AUTHELIA_SESSION_SECRET}
-      AUTHELIA_STORAGE_ENCRYPTION_KEY: ${AUTHELIA_STORAGE_ENCRYPTION_KEY:?Set AUTHELIA_STORAGE_ENCRYPTION_KEY}
-      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET: ${AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET:?Set reset JWT secret}
-      AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET: ${AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET:?Set OIDC HMAC secret}
-      AUTHELIA_STORAGE_POSTGRES_PASSWORD: ${AUTHELIA_DB_PASSWORD:?Set AUTHELIA_DB_PASSWORD}
-      AUTHELIA_SESSION_REDIS_PASSWORD: ${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}
-      AUTHELIA_NOTIFIER_SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP_PASSWORD}
-      ADMIN_USERNAME: ${ADMIN_USERNAME:-owner}
-      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Station Owner}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL}
-      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:-zoomblackmagic.com}
-      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.zoomblackmagic.com}
-      AUTH_DOMAIN: ${AUTH_DOMAIN:-auth.zoomblackmagic.com}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-zbm-admin-web}
-      SMTP_ADDRESS: ${SMTP_ADDRESS:?Set SMTP_ADDRESS, for example submission://smtp.example.com:587}
-      SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP_USERNAME}
-      SMTP_SENDER: ${SMTP_SENDER:?Set SMTP_SENDER}
-      TZ: ${TZ:-America/Los_Angeles}
-    volumes:
-      - ./infra/authelia/configuration.yml:/config/configuration.yml:ro
-      - auth_runtime:/runtime:ro
-    expose:
-      - "9091"
-    networks:
-      app:
-        ipv4_address: 172.29.10.13
-      data:
-    depends_on:
-      postgres:
-        condition: service_healthy
-      valkey:
-        condition: service_healthy
-      auth-secrets-init:
-        condition: service_completed_successfully
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "wget",
-          "-q",
-          "-O",
-          "/dev/null",
-          "http://127.0.0.1:9091/api/health",
-        ]
-      interval: 20s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-
-  oauth2-proxy:
-    <<: *service-security
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.3
-    environment:
-      OAUTH2_PROXY_PROVIDER: oidc
-      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME: Zoom Black Magic
-      OAUTH2_PROXY_OIDC_ISSUER_URL: https://${AUTH_DOMAIN:-auth.zoomblackmagic.com}
-      OAUTH2_PROXY_CLIENT_ID: ${OIDC_CLIENT_ID:-zbm-admin-web}
-      OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET}
-      OAUTH2_PROXY_REDIRECT_URL: https://${ADMIN_DOMAIN:-admin.zoomblackmagic.com}/oauth2/callback
-      OAUTH2_PROXY_SCOPE: openid profile email groups
-      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
-      OAUTH2_PROXY_OIDC_GROUPS_CLAIM: groups
-      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: email
-      OAUTH2_PROXY_INSECURE_OIDC_SKIP_NONCE: "false"
-      OAUTH2_PROXY_ALLOWED_GROUPS: zbm-admin
-      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
-      OAUTH2_PROXY_UPSTREAMS: static://202
-      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
-      OAUTH2_PROXY_REVERSE_PROXY: "true"
-      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
-      OAUTH2_PROXY_PASS_ACCESS_TOKEN: "false"
-      OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER: "false"
-      OAUTH2_PROXY_SET_AUTHORIZATION_HEADER: "false"
-      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
-      OAUTH2_PROXY_SESSION_STORE_TYPE: redis
-      OAUTH2_PROXY_REDIS_CONNECTION_URL: redis://:${VALKEY_PASSWORD:?Set VALKEY_PASSWORD}@valkey:6379/1
-      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?Set OAUTH2_PROXY_COOKIE_SECRET}
-      OAUTH2_PROXY_COOKIE_NAME: __Host-zbm_admin
-      OAUTH2_PROXY_COOKIE_SECURE: "true"
-      OAUTH2_PROXY_COOKIE_SAMESITE: strict
-      OAUTH2_PROXY_COOKIE_EXPIRE: 8h
-      OAUTH2_PROXY_COOKIE_REFRESH: 15m
-      OAUTH2_PROXY_COOKIE_CSRF_PER_REQUEST: "true"
-      OAUTH2_PROXY_COOKIE_CSRF_EXPIRE: 10m
-      OAUTH2_PROXY_TRUSTED_PROXY_IPS: 172.29.10.2/32
-      OAUTH2_PROXY_REAL_CLIENT_IP_HEADER: X-Forwarded-For
-      OAUTH2_PROXY_STANDARD_LOGGING: "true"
-      OAUTH2_PROXY_AUTH_LOGGING: "true"
-      OAUTH2_PROXY_REQUEST_LOGGING: "true"
-    expose:
-      - "4180"
-    networks:
-      app:
-        ipv4_address: 172.29.10.12
-      data:
-    depends_on:
-      authelia:
-        condition: service_healthy
-      valkey:
-        condition: service_healthy
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m,mode=1777
 
   mediamtx:
     <<: *service-security
@@ -737,11 +586,9 @@ networks:
         - subnet: 172.29.30.0/24
 
 volumes:
-  auth_runtime:
   caddy_config:
   caddy_data:
   minio_data:
   playout_runtime:
   playout_state:
   postgres_data:
-  valkey_data:

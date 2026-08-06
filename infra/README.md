@@ -22,16 +22,15 @@ requires an exact confirmation value.
   traverse every NAT type the Studio's browser clients sit behind; without a
   reachable TURN relay, WebRTC sessions connect but time out with "deadline
   exceeded while waiting connection" and no audio ever flows.
-- DNS records for the public, admin, auth, and uploads hostnames pointing to the
+- DNS records for the public, admin, and uploads hostnames pointing to the
   server.
-- An SMTP account that can send the first MFA enrollment notification.
 - The Radioca.st source host, source port, username, password, and mount from
   the provider control panel. The public listener URL does not reveal the
   source port.
 
 Caddy publishes HTTP/HTTPS. MediaMTX publishes only TCP/UDP 8189 for WebRTC ICE;
-its signaling endpoint stays behind Caddy authentication. PostgreSQL, MinIO,
-Valkey, the API, and playout services stay on private Docker networks. The
+its signaling endpoint stays behind the API's own session check. PostgreSQL,
+MinIO, the API, and playout services stay on private Docker networks. The
 development Icecast port binds to `127.0.0.1` only. If the host is behind NAT,
 set `MEDIAMTX_WEBRTC_ADDITIONAL_HOSTS` to its public DNS name or public IP and
 forward both 8189 protocols to the Docker host.
@@ -46,37 +45,49 @@ forward both 8189 protocols to the Docker host.
    chmod 600 .env
    ```
 
-4. Generate unrelated, high-entropy values for every database, storage,
-   session, OIDC, cookie, and playout secret. Do not reuse the owner password.
-   Unless a later step requires a specific encoding, `openssl rand -hex 32`
-   produces a safe 64-character value for each secret. In particular,
-   `APP_DB_PASSWORD` and `VALKEY_PASSWORD` are embedded in connection URLs and
-   **must** contain only hexadecimal characters; URI delimiters, whitespace,
-   quotes, percent signs, and dollar signs are not accepted for those two
-   values. This avoids both URI parsing and Compose interpolation ambiguity.
-   Generate `STUDIO_PUBLISH_TOKEN_SECRET` the same way. Set an unrelated random
-   `STUDIO_READER_PASSWORD`; this authenticates only Liquidsoap's private RTSP
-   connection to MediaMTX. Generate `TURN_SHARED_SECRET` the same way too; it
-   must match on both the `api` and `coturn` sides, which it does automatically
-   since both read the same `.env` value. Set `TURN_EXTERNAL_IP` to
+4. Generate unrelated, high-entropy values for every database, storage, and
+   playout secret. Do not reuse the owner password. Unless a later step
+   requires a specific encoding, `openssl rand -hex 32` produces a safe
+   64-character value for each secret. In particular, `APP_DB_PASSWORD` is
+   embedded in a connection URL and **must** contain only hexadecimal
+   characters; URI delimiters, whitespace, quotes, percent signs, and dollar
+   signs are not accepted. This avoids both URI parsing and Compose
+   interpolation ambiguity. Generate `STUDIO_PUBLISH_TOKEN_SECRET` the same
+   way. Set an unrelated random `STUDIO_READER_PASSWORD`; this authenticates
+   only Liquidsoap's private RTSP connection to MediaMTX. Generate
+   `TURN_SHARED_SECRET` the same way too; it must match on both the `api` and
+   `coturn` sides, which it does automatically since both read the same
+   `.env` value. Set `TURN_EXTERNAL_IP` to
    `<this host's public IP>/172.29.10.19` (the second half is coturn's fixed
    address on the `app` network from `docker-compose.yml` — don't change one
    without the other).
-5. Generate the owner password with Authelia's Argon2id password-hash command,
-   then base64-encode the complete PHC digest into
-   `ADMIN_PASSWORD_HASH_B64`.
-6. Generate one OIDC client secret. Put its plaintext value in
-   `OIDC_CLIENT_SECRET`; generate Authelia's PBKDF2-SHA512 digest of the same
-   value, base64-encode that complete digest, and put it in
-   `OIDC_CLIENT_SECRET_DIGEST_B64`.
-7. Generate a PEM RSA private key for the Authelia OIDC provider and
-   base64-encode the complete PEM into `AUTHELIA_OIDC_PRIVATE_KEY_B64`.
-8. Set `OAUTH2_PROXY_COOKIE_SECRET` to the URL-safe base64 encoding of exactly
-   32 random bytes.
+5. Set `JWT_SECRET` to `openssl rand -hex 32` as well; it signs the admin
+   session cookie. Anyone who obtains it can forge a valid admin session
+   without knowing the password, so treat it with the same care as the
+   password hash itself.
+6. Generate the owner password hash:
 
-Never commit `.env`, generated hashes, keys, source credentials, or MFA
-material. The launch operator should also restrict access to Docker itself;
-users able to inspect containers can read environment-provided secrets.
+   ```bash
+   pip install argon2-cffi  # or run this inside the api container/image
+   python3 -c "
+   import base64
+   from argon2 import PasswordHasher
+   phc = PasswordHasher().hash('YOUR_PASSWORD_HERE')
+   print(base64.b64encode(phc.encode()).decode())
+   "
+   ```
+
+   Put the printed value in `ADMIN_PASSWORD_HASH_B64`. There is no password
+   reset flow - to change the password later, regenerate this hash and
+   redeploy `api`.
+
+Never commit `.env`, generated hashes, or source credentials. The launch
+operator should also restrict access to Docker itself; users able to inspect
+containers can read environment-provided secrets. Login is username and
+password only, with no second factor and no lockout after repeated failed
+attempts - this is a deliberately simple scheme. If that trade-off doesn't
+fit your threat model, put this host behind a VPN or IP allowlist at the
+network layer instead of relying on the admin login alone.
 
 Before starting anything, validate interpolation and service structure:
 
@@ -86,13 +97,12 @@ docker compose config --quiet
 
 ## Base application startup
 
-Build and start the public site, API, worker, database, storage, and
-authentication services:
+Build and start the public site, API, worker, database, and storage services:
 
 ```bash
 docker compose up -d --build
 docker compose ps
-docker compose logs --tail=200 api ingestion-worker authelia oauth2-proxy caddy
+docker compose logs --tail=200 api ingestion-worker caddy
 ```
 
 The Caddyfile is baked into the Caddy image so `--build` applies security-policy
@@ -114,13 +124,13 @@ mount, rebuild and recreate Caddy once with
 
 Then:
 
-1. Open the admin hostname and sign in as the one configured owner.
-2. Complete MFA enrollment. Register two independent factors, preferably a
-   WebAuthn security key/passkey-capable authenticator plus TOTP, and store the
-   recovery material offline.
-3. Sign out fully and verify that a new private-browser session cannot reach
-   either the admin page or `/api/admin/*` without authentication and MFA.
-4. Upload a small MP3 batch and verify every valid song appears without review.
+1. Open the admin hostname; it shows a username/password sign-in form.
+   Sign in with `ADMIN_USERNAME` and the password you hashed into
+   `ADMIN_PASSWORD_HASH_B64`.
+2. Use Sign out, then verify that a new private-browser session cannot reach
+   either the admin console or `/api/admin/*` (it should get a 401) without
+   signing in again.
+3. Upload a small MP3 batch and verify every valid song appears without review.
    Confirm an intentionally invalid file cannot enter the loop.
 
 For a large initial import, add worker replicas only after observing CPU, disk,
@@ -258,14 +268,17 @@ docker compose --profile production-stream stop \
 
 Back up and restore-test all of the following:
 
-- PostgreSQL databases (`zbm_radio` and `authelia`);
+- the `zbm_radio` PostgreSQL database;
 - the MinIO media bucket and its version history;
-- Authelia runtime/OIDC material and the encrypted authentication database;
-- the `.env` file through a secure secrets backup process;
+- the `.env` file through a secure secrets backup process - `JWT_SECRET` and
+  `ADMIN_PASSWORD_HASH_B64` are the entire admin credential; losing them
+  without a backup means resetting the password by generating a new hash;
 - the playout cache only if fast warm recovery is important (the media bucket
   remains authoritative).
 
 Monitor container health, ingestion failures, free disk space, database and
-MinIO growth, authentication bans, certificate renewal, controller heartbeat,
-and external stream availability. Periodically abort abandoned multipart
-uploads in MinIO and rehearse restoring onto a clean host.
+MinIO growth, certificate renewal, controller heartbeat, and external stream
+availability. Since there's no login-attempt lockout, also consider watching
+`api` logs for repeated `401` responses on `/api/admin/login` as a sign of
+brute-forcing. Periodically abort abandoned multipart uploads in MinIO and
+rehearse restoring onto a clean host.

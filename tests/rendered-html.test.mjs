@@ -39,26 +39,17 @@ test("server-renders the public station experience", async () => {
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
-test("server-renders the private studio console shell", async () => {
+test("server-renders the studio sign-in form when signed out", async () => {
   const response = await render("/admin");
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
   const html = await response.text();
-  assert.match(html, /Studio Console/);
-  assert.match(html, /Your station/);
-  assert.match(html, /Live loop/);
-  assert.match(html, /Add music/);
-  assert.match(html, /Drop a batch of MP3s here/);
-  assert.match(html, /Add to loop/);
-  assert.match(html, /Play now/);
-  assert.match(html, /Hear live music/);
-  assert.match(html, /Hold to talk/);
-  assert.match(html, /Releasing it stops microphone capture/i);
-  assert.match(html, /Headphones strongly recommended/i);
-  assert.match(html, /Your microphone is never played back to you/i);
+  assert.match(html, /Studio sign-in/);
+  assert.match(html, /Username/);
+  assert.match(html, /Password/);
   assert.doesNotMatch(
     html,
-    /Journey|Priority queue|Play Next|Needs review|>Mood<|>Energy</i,
+    /Live loop|Add to loop|Play now|Hold to talk|Journey|Priority queue|Play Next|Needs review/i,
   );
 });

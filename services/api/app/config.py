@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
@@ -40,11 +39,13 @@ class Settings(BaseSettings):
     multipart_threshold_bytes: int = Field(default=32 * 1024**2, ge=5 * 1024**2)
     multipart_part_size_bytes: int = Field(default=16 * 1024**2, ge=5 * 1024**2)
 
-    trusted_proxy_cidrs: str = "127.0.0.1/32,::1/128"
-    proxy_identity_header: str = "X-Authenticated-User"
-    proxy_groups_header: str = "X-Authenticated-Groups"
     required_admin_group: str = "zbm-admin"
-    admin_subject: str | None = None
+    admin_username: str = "owner"
+    admin_password_hash: SecretStr = Field(
+        default=SecretStr(""), validation_alias="ADMIN_PASSWORD_HASH_B64"
+    )
+    jwt_secret: SecretStr = SecretStr("development-jwt-secret-please-override-me")
+    jwt_expire_minutes: int = Field(default=480, ge=5, le=1440)
     allowed_admin_origin: str | None = None
     dev_auth_bypass: bool = False
     dev_auth_subject: str = "local-owner"
@@ -85,16 +86,6 @@ class Settings(BaseSettings):
     readiness_check_storage: bool = True
     log_level: str = "INFO"
 
-    @field_validator("proxy_identity_header", "proxy_groups_header")
-    @classmethod
-    def validate_header_name(cls, value: str) -> str:
-        if not value or any(
-            ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
-            for ch in value
-        ):
-            raise ValueError("proxy_identity_header must be a valid HTTP header name")
-        return value
-
     @field_validator("s3_bucket")
     @classmethod
     def validate_bucket(cls, value: str) -> str:
@@ -121,6 +112,10 @@ class Settings(BaseSettings):
                 raise ValueError("STUDIO_READER_PASSWORD must contain at least 32 characters")
             if len(self.turn_shared_secret.get_secret_value()) < 32:
                 raise ValueError("TURN_SHARED_SECRET must contain at least 32 characters")
+            if len(self.jwt_secret.get_secret_value()) < 32:
+                raise ValueError("JWT_SECRET must contain at least 32 characters")
+            if not self.admin_password_hash.get_secret_value():
+                raise ValueError("ADMIN_PASSWORD_HASH_B64 is required in staging/production")
         if self.allowed_admin_origin and (
             not self.allowed_admin_origin.startswith(("https://", "http://localhost:"))
             or self.allowed_admin_origin.endswith("/")
@@ -128,17 +123,7 @@ class Settings(BaseSettings):
             raise ValueError(
                 "ALLOWED_ADMIN_ORIGIN must be an exact HTTPS origin without a trailing slash"
             )
-        # Parse eagerly so an invalid network can never silently broaden trust.
-        if not self.trusted_proxy_networks:
-            raise ValueError("at least one trusted proxy CIDR is required")
         return self
-
-    @property
-    def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:
-        values = tuple(item.strip() for item in self.trusted_proxy_cidrs.split(",") if item.strip())
-        if not values:
-            raise ValueError("at least one trusted proxy CIDR is required")
-        return tuple(ip_network(value, strict=False) for value in values)
 
     @property
     def sync_database_url(self) -> str:

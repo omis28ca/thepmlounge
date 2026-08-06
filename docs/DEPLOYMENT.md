@@ -178,8 +178,6 @@ Current allocation (`app` = `172.29.10.0/24`, `playout` = `172.29.30.0/24`):
 | `172.29.10.3` | api |
 | `172.29.10.10` | web |
 | `172.29.10.11` | minio |
-| `172.29.10.12` | oauth2-proxy |
-| `172.29.10.13` | authelia |
 | `172.29.10.14` | mediamtx |
 | `172.29.10.15` | playout-controller-dev |
 | `172.29.10.16` | playout-controller-production |

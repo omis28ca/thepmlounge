@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import hmac
-import ipaddress
-import re
 import uuid
 from dataclasses import dataclass
 
@@ -12,8 +10,9 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from app.config import Settings
+from app.services.auth import InvalidTokenError, decode_access_token
 
-IDENTITY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+\-:]{0,253}$")
+SESSION_COOKIE_NAME = "zbm_admin_session"
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,58 +23,25 @@ class AdminIdentity:
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
-    """Establish request IDs and accept identity only from explicit proxy networks."""
+    """Establish request IDs and populate identity from the admin session cookie."""
 
     def __init__(self, app, settings: Settings) -> None:
         super().__init__(app)
         self.settings = settings
-        self.identity_header = settings.proxy_identity_header.casefold().encode("ascii")
-        self.groups_header = settings.proxy_groups_header.casefold().encode("ascii")
-
-    def _peer_is_trusted(self, peer: str | None) -> bool:
-        if not peer:
-            return False
-        try:
-            address = ipaddress.ip_address(peer)
-        except ValueError:
-            return False
-        return any(address in network for network in self.settings.trusted_proxy_networks)
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         request.state.request_id = uuid.uuid4().hex
         request.state.identity = None
-        peer = request.client.host if request.client else None
-        request.state.peer_ip = peer
+        request.state.peer_ip = request.client.host if request.client else None
 
-        raw_values = [
-            value.decode("latin-1")
-            for key, value in request.scope.get("headers", [])
-            if key.lower() == self.identity_header
-        ]
-        raw_group_values = [
-            value.decode("latin-1")
-            for key, value in request.scope.get("headers", [])
-            if key.lower() == self.groups_header
-        ]
-        if len(raw_values) > 1 or len(raw_group_values) > 1:
-            return self._error(request, "duplicate authentication headers are forbidden")
-
-        forwarded_subject = raw_values[0].strip() if raw_values else ""
-        forwarded_groups = raw_group_values[0].strip() if raw_group_values else ""
-        if forwarded_subject or forwarded_groups:
-            if not self._peer_is_trusted(peer):
-                return self._error(request, "authentication header received from an untrusted peer")
-            if not forwarded_subject:
-                return self._error(request, "groups header requires an identity header")
-            if not IDENTITY_PATTERN.fullmatch(forwarded_subject):
-                return self._error(request, "invalid identity header")
-            groups = frozenset(
-                group.strip() for group in forwarded_groups.split(",") if group.strip()
-            )
-            if any(not IDENTITY_PATTERN.fullmatch(group) for group in groups):
-                return self._error(request, "invalid groups header")
-            request.state.identity = AdminIdentity(forwarded_subject, "trusted_proxy", groups)
-        elif self.settings.dev_auth_bypass:
+        token = request.cookies.get(SESSION_COOKIE_NAME)
+        if token:
+            try:
+                subject, groups = decode_access_token(self.settings, token)
+                request.state.identity = AdminIdentity(subject, "jwt", groups)
+            except InvalidTokenError:
+                request.state.identity = None
+        if request.state.identity is None and self.settings.dev_auth_bypass:
             request.state.identity = AdminIdentity(
                 self.settings.dev_auth_subject,
                 "dev_bypass",
@@ -151,7 +117,9 @@ async def require_admin(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="administrator authentication required",
         )
-    if settings.admin_subject and not hmac.compare_digest(identity.subject, settings.admin_subject):
+    if identity.source != "dev_bypass" and not hmac.compare_digest(
+        identity.subject, settings.admin_username
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="administrator access denied"
         )

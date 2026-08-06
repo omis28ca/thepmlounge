@@ -7,18 +7,19 @@ same host rather than a third-party provider.
 
 ## Information the deployer must supply
 
-- DNS control for the public, admin, auth, upload and stream hostnames
-- a working SMTP account for MFA enrollment notifications
+- DNS control for the public, admin, upload and stream hostnames
 - an owner username, display name and email
-- one newly generated owner password hash
-- random database, MinIO, session, OIDC, playout and Icecast source/admin secrets
+- one newly generated owner password hash (`ADMIN_PASSWORD_HASH_B64`) and a
+  random `JWT_SECRET` for the admin session cookie - login is username and
+  password only, with no second factor and no attempt lockout
+- random database, MinIO, playout and Icecast source/admin secrets
 - unrelated Live Studio publisher-token and internal MediaMTX reader secrets
 - a random TURN shared secret, and this host's public IP for the self-hosted
   TURN relay that lets the Studio microphone and monitor work through NAT
   types STUN alone can't traverse (see `TURN_SHARED_SECRET` and
   `TURN_EXTERNAL_IP` in `.env.example`)
 - optional AcoustID and AudD credentials
-- backup destinations for PostgreSQL, MinIO and authentication material
+- backup destinations for PostgreSQL, MinIO, and the `.env` secrets file
 
 Use `.env.example` and `infra/README.md` as the authoritative setup checklist.
 Never copy secrets into the repository. For changes to an already-running
@@ -30,10 +31,11 @@ network-configuration invariant that a host reboot depends on.
 
 1. Keep SAM Broadcaster connected to the live mount.
 2. Start the base stack and complete database migrations.
-3. Sign in through the admin hostname, enroll two independent second-factor
-   methods, and verify logout and recovery. Confirm the admin response's
-   `Permissions-Policy` contains both `microphone=(self)` and
-   `speaker-selection=(self)` before testing the Studio.
+3. Sign in through the admin hostname's username/password form and verify
+   Sign out actually ends the session (a subsequent request gets a 401).
+   Confirm the admin response's `Permissions-Policy` contains both
+   `microphone=(self)` and `speaker-selection=(self)` before testing the
+   Studio.
 4. Upload a small representative batch, including two identical files and one
    intentionally invalid file. Confirm every valid song appears in the library
    without a review step and the invalid file cannot enter the loop.
@@ -48,8 +50,8 @@ network-configuration invariant that a host reboot depends on.
    hotkey, level meter, private headphone cue, ducking, restoration, and
    unplug/closed-tab fail-safe. Confirm the cue excludes the DJ microphone and
    that a cue/MediaMTX failure does not interrupt the public output.
-8. Back up PostgreSQL, MinIO and authentication state, then perform a restore
-   rehearsal.
+8. Back up PostgreSQL, MinIO and the `.env` secrets file, then perform a
+   restore rehearsal.
 9. Schedule a short cutover window. Stop SAM's source connection first.
 10. Start only the guarded `production-stream` profile and verify the new
     `https://STREAM_DOMAIN/stream` URL from an external network. Confirm

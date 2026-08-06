@@ -5,15 +5,17 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.security import AdminIdentity, RequestContextMiddleware, require_admin
+from app.security import AdminIdentity, RequestContextMiddleware, SESSION_COOKIE_NAME, require_admin
+from app.services.auth import create_access_token
 
 
 def production_settings(**overrides) -> Settings:
     values = {
         "app_env": "production",
         "database_url": "sqlite+aiosqlite:///:memory:",
-        "trusted_proxy_cidrs": "127.0.0.1/32",
-        "admin_subject": "owner@example.com",
+        "admin_username": "owner@example.com",
+        "admin_password_hash": "x" * 32,
+        "jwt_secret": "y" * 32,
         "required_admin_group": "zbm-admin",
         "allowed_admin_origin": "https://admin.zoomblackmagic.com",
         "playout_api_token": "x" * 32,
@@ -39,34 +41,36 @@ def secured_app(settings: Settings) -> FastAPI:
     return app
 
 
-def auth_headers() -> dict[str, str]:
-    return {
-        "X-Authenticated-User": "owner@example.com",
-        "X-Authenticated-Groups": "zbm-admin",
-    }
+def session_cookies(settings: Settings, *, subject: str = "owner@example.com") -> dict[str, str]:
+    token = create_access_token(
+        settings, subject=subject, groups=frozenset({settings.required_admin_group})
+    )
+    return {SESSION_COOKIE_NAME: token.token}
 
 
-def test_proxy_bytes_headers_are_parsed_and_admin_is_accepted() -> None:
-    with TestClient(secured_app(production_settings()), client=("127.0.0.1", 50000)) as client:
-        response = client.get("/api/admin/me", headers=auth_headers())
+def test_valid_session_cookie_is_accepted() -> None:
+    settings = production_settings()
+    with TestClient(secured_app(settings)) as client:
+        client.cookies.update(session_cookies(settings))
+        response = client.get("/api/admin/me")
     assert response.status_code == 200
     assert response.json() == {"subject": "owner@example.com"}
     assert response.headers["X-Request-ID"]
 
 
 def test_admin_mutation_requires_exact_origin_csrf_and_same_origin_fetch() -> None:
-    app = secured_app(production_settings())
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
-        assert client.patch("/api/admin/resource", headers=auth_headers()).status_code == 403
+    settings = production_settings()
+    app = secured_app(settings)
+    with TestClient(app) as client:
+        client.cookies.update(session_cookies(settings))
+        assert client.patch("/api/admin/resource").status_code == 403
         wrong = {
-            **auth_headers(),
             "Origin": "https://evil.example",
             "X-ZBM-CSRF": "1",
             "Sec-Fetch-Site": "cross-site",
         }
         assert client.patch("/api/admin/resource", headers=wrong).status_code == 403
         allowed = {
-            **auth_headers(),
             "Origin": "https://admin.zoomblackmagic.com",
             "X-ZBM-CSRF": "1",
             "Sec-Fetch-Site": "same-origin",
@@ -74,10 +78,39 @@ def test_admin_mutation_requires_exact_origin_csrf_and_same_origin_fetch() -> No
         assert client.patch("/api/admin/resource", headers=allowed).status_code == 200
 
 
-def test_untrusted_peer_cannot_assert_identity() -> None:
-    with TestClient(secured_app(production_settings()), client=("203.0.113.9", 50000)) as client:
-        response = client.get("/api/admin/me", headers=auth_headers())
-    assert response.status_code == 400
+def test_missing_session_cookie_is_rejected() -> None:
+    with TestClient(secured_app(production_settings())) as client:
+        response = client.get("/api/admin/me")
+    assert response.status_code == 401
+
+
+def test_tampered_session_cookie_is_rejected() -> None:
+    settings = production_settings()
+    cookies = session_cookies(settings)
+    cookies[SESSION_COOKIE_NAME] = cookies[SESSION_COOKIE_NAME][:-1] + (
+        "a" if cookies[SESSION_COOKIE_NAME][-1] != "a" else "b"
+    )
+    with TestClient(secured_app(settings)) as client:
+        client.cookies.update(cookies)
+        response = client.get("/api/admin/me")
+    assert response.status_code == 401
+
+
+def test_session_cookie_signed_with_a_different_secret_is_rejected() -> None:
+    settings = production_settings()
+    other_settings = production_settings(jwt_secret="z" * 32)
+    with TestClient(secured_app(settings)) as client:
+        client.cookies.update(session_cookies(other_settings))
+        response = client.get("/api/admin/me")
+    assert response.status_code == 401
+
+
+def test_session_for_a_different_subject_is_denied() -> None:
+    settings = production_settings()
+    with TestClient(secured_app(settings)) as client:
+        client.cookies.update(session_cookies(settings, subject="someone-else@example.com"))
+        response = client.get("/api/admin/me")
+    assert response.status_code == 403
 
 
 def test_development_bypass_is_rejected_in_production() -> None:

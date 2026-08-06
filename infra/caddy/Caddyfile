@@ -6,22 +6,6 @@
 	}
 }
 
-(strip_untrusted_identity_keep_authorization) {
-	request_header -X-Authenticated-User
-	request_header -X-Authenticated-Groups
-	request_header -X-Auth-Request-User
-	request_header -X-Auth-Request-Email
-	request_header -X-Auth-Request-Groups
-	request_header -X-Auth-Request-Preferred-Username
-	request_header -X-Forwarded-User
-	request_header -X-Forwarded-Groups
-}
-
-(strip_untrusted_identity) {
-	request_header -Authorization
-	import strip_untrusted_identity_keep_authorization
-}
-
 (public_security_headers) {
 	header {
 		-Server
@@ -54,12 +38,10 @@
 
 	@public_api path /api/public/*
 	handle @public_api {
-		import strip_untrusted_identity
 		reverse_proxy api:8000
 	}
 
 	handle {
-		import strip_untrusted_identity
 		reverse_proxy web:3000
 	}
 }
@@ -68,92 +50,39 @@
 	encode zstd gzip
 	import private_security_headers
 
-	handle /oauth2/* {
-		route {
-			import strip_untrusted_identity
-			reverse_proxy oauth2-proxy:4180 {
-				header_up X-Real-IP {remote_host}
-				header_up X-Forwarded-For {remote_host}
-				header_up X-Forwarded-Host {host}
-				header_up X-Forwarded-Proto {scheme}
-				header_up X-Forwarded-Uri {uri}
-			}
+	# The API verifies the admin session (an HttpOnly JWT cookie) itself on
+	# every /api/admin/* request; Caddy is a plain reverse proxy here, not a
+	# trust boundary. An unauthenticated request just gets a 401 from the API,
+	# and the Next.js app's client-side login form handles the rest.
+
+	@internal_api path /api/internal/*
+	respond @internal_api 404
+
+	@studio_program path /studio-webrtc/studio-program/*
+	handle @studio_program {
+		uri strip_prefix /studio-webrtc
+		reverse_proxy mediamtx:8889 {
+			header_up Authorization "Bearer {http.request.header.X-Studio-Monitor-Token}"
+			header_up -X-Studio-Monitor-Token
+			header_up -X-Studio-Publish-Token
 		}
 	}
 
-	handle /auth/logout {
-		redir * /oauth2/sign_out?rd=https%3A%2F%2F{$ADMIN_DOMAIN}%2Fauth%2Fprovider-logout 302
+	handle_path /studio-webrtc/* {
+		reverse_proxy mediamtx:8889 {
+			header_up Authorization "Bearer {http.request.header.X-Studio-Publish-Token}"
+			header_up -X-Studio-Publish-Token
+			header_up -X-Studio-Monitor-Token
+		}
 	}
 
-	handle /auth/provider-logout {
-		redir * https://{$AUTH_DOMAIN}/logout?rd=https%3A%2F%2F{$PUBLIC_DOMAIN}%2F 302
-	}
+	@admin_api path /api/admin/*
+	reverse_proxy @admin_api api:8000
 
-	route {
-		import strip_untrusted_identity
+	@admin_public_api path /api/public/*
+	reverse_proxy @admin_public_api api:8000
 
-		forward_auth oauth2-proxy:4180 {
-			uri /oauth2/auth
-			header_up X-Real-IP {remote_host}
-			header_up X-Forwarded-For {remote_host}
-			header_up X-Forwarded-Host {host}
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Forwarded-Uri {uri}
-			# X-Auth-Request-User carries the opaque OIDC "sub", not a usable
-			# identity (OAUTH2_PROXY_OIDC_USER_ID_CLAIM isn't a real oauth2-proxy
-			# flag); Preferred-Username is what actually holds the username claim.
-			copy_headers X-Auth-Request-Preferred-Username>X-Authenticated-User X-Auth-Request-Groups>X-Authenticated-Groups
-
-			@unauthorized status 401
-			handle_response @unauthorized {
-				redir * /oauth2/sign_in?rd={scheme}://{host}{uri} 302
-			}
-		}
-
-		@internal_api path /api/internal/*
-		respond @internal_api 404
-
-		@studio_program path /studio-webrtc/studio-program/*
-		handle @studio_program {
-			uri strip_prefix /studio-webrtc
-			reverse_proxy mediamtx:8889 {
-				header_up Authorization "Bearer {http.request.header.X-Studio-Monitor-Token}"
-				header_up -X-Studio-Monitor-Token
-				header_up -X-Studio-Publish-Token
-			}
-		}
-
-		handle_path /studio-webrtc/* {
-			reverse_proxy mediamtx:8889 {
-				header_up Authorization "Bearer {http.request.header.X-Studio-Publish-Token}"
-				header_up -X-Studio-Publish-Token
-				header_up -X-Studio-Monitor-Token
-			}
-		}
-
-		@admin_public_api path /api/public/*
-		handle @admin_public_api {
-			request_header -X-Authenticated-User
-			request_header -X-Authenticated-Groups
-			reverse_proxy api:8000
-		}
-
-		@admin_api path /api/admin/*
-		reverse_proxy @admin_api api:8000
-
-		reverse_proxy web:3000
-	}
-}
-
-{$AUTH_DOMAIN} {
-	encode zstd gzip
-	import private_security_headers
-	route {
-		# OIDC's token endpoint uses client_secret_basic, so this host must keep
-		# Authorization while still discarding all client-supplied identity.
-		import strip_untrusted_identity_keep_authorization
-		reverse_proxy authelia:9091
-	}
+	reverse_proxy web:3000
 }
 
 {$STREAM_DOMAIN} {
@@ -162,10 +91,7 @@
 	@admin_ui path /admin /admin/*
 	respond @admin_ui 404
 
-	handle {
-		import strip_untrusted_identity
-		reverse_proxy icecast-production:8000
-	}
+	reverse_proxy icecast-production:8000
 }
 
 {$UPLOADS_DOMAIN} {
@@ -177,11 +103,5 @@
 	@outside_bucket not path /{$S3_BUCKET} /{$S3_BUCKET}/*
 	respond @outside_bucket 404
 
-	route {
-		request_header -X-Authenticated-User
-		request_header -X-Authenticated-Groups
-		request_header -X-Auth-Request-User
-		request_header -X-Auth-Request-Groups
-		reverse_proxy minio:9000
-	}
+	reverse_proxy minio:9000
 }

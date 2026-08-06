@@ -15,7 +15,6 @@ flowchart LR
     Listener[Public listener] --> Caddy[Caddy edge]
     Owner[Single owner] --> Caddy
     Caddy --> Web[Public site and studio UI]
-    Caddy --> Auth[Authelia OIDC + MFA]
     Caddy --> API[FastAPI control plane]
     Web -->|WebRTC microphone| MediaMTX[MediaMTX gateway]
     Web -.->|TURN relay if STUN can't traverse NAT| Coturn[Self-hosted TURN]
@@ -136,14 +135,17 @@ changes are written to the audit trail.
 
 - Caddy owns HTTP/HTTPS. MediaMTX exposes only its WebRTC ICE transport port;
   signaling remains behind the authenticated Caddy route.
-- Public, admin, authentication and upload traffic use separate hostnames.
-- Authelia owns the one password identity and enforces WebAuthn or TOTP as the
-  second factor.
-- oauth2-proxy completes OIDC Authorization Code + PKCE and stores sessions in
-  Valkey. The browser never receives OIDC tokens.
-- Caddy removes client-supplied identity headers. The API accepts replacement
-  identity headers only from Caddy's fixed network address, then pins the
-  username and `zbm-admin` group.
+- Public, admin, and upload traffic use separate hostnames.
+- The API owns the one admin identity directly: a single username and an
+  Argon2id password hash in configuration. `POST /api/admin/login` verifies
+  it and issues a JWT held in an HttpOnly, Secure, `SameSite=Strict` session
+  cookie; the API verifies that cookie itself on every `/api/admin/*`
+  request. There is no second factor and no login-attempt lockout - this is a
+  deliberately simple, not hardened, scheme; a leaked or brute-forced
+  password reaches the full admin console.
+- Caddy is a plain reverse proxy for admin traffic - it doesn't participate
+  in authentication at all, since nothing downstream trusts proxy-injected
+  headers anymore.
 - Administrative mutations require same-origin browser context and a custom
   CSRF header. Internal playout routes require a separate token.
 - MinIO is private. Browser upload credentials are scoped, presigned and
@@ -165,7 +167,8 @@ changes are written to the audit trail.
 
 ## Persistence and backup unit
 
-PostgreSQL and the versioned MinIO bucket form one logical backup unit.
-Authelia's PostgreSQL database, MFA material, OIDC signing key and encryption
-keys are a second required unit. Restore tests must cover both before cutover.
-The local playout cache and Valkey sessions are disposable.
+PostgreSQL and the versioned MinIO bucket form the one logical backup unit.
+The admin credential itself lives only in configuration (`ADMIN_USERNAME`,
+`ADMIN_PASSWORD_HASH_B64`, `JWT_SECRET`), not in a database, so there is
+nothing auth-related to back up beyond the usual secrets backup. The local
+playout cache is disposable.

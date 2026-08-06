@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AdminConsole } from "../components/AdminConsole";
+import { AdminGate } from "../components/AdminGate";
 
 export const metadata: Metadata = {
   title: "Studio Console",
@@ -11,5 +11,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <AdminConsole />;
+  return <AdminGate />;
 }

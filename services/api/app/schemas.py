@@ -475,5 +475,15 @@ class HealthResponse(StrictModel):
     checks: dict[str, str] = Field(default_factory=dict)
 
 
+class LoginRequest(StrictModel):
+    username: str
+    password: str
+
+
+class LoginResponse(StrictModel):
+    subject: str
+    expires_at: datetime
+
+
 def multipart_part_count(size_bytes: int, part_size_bytes: int) -> int:
     return math.ceil(size_bytes / part_size_bytes)

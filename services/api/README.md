@@ -1,7 +1,8 @@
 # Zoom Black Magic station API
 
 This directory is the self-contained control-plane backend for the station. It
-does not authenticate passwords itself and it does not modify uploaded MP3s.
+authenticates the one owner account itself (username + Argon2id-hashed
+password, issuing a JWT session cookie) and does not modify uploaded MP3s.
 
 ## Responsibilities
 
@@ -21,17 +22,23 @@ uses the internal API described below.
 
 ## Security boundary
 
-Production admin authentication belongs to an OIDC/2FA gateway such as
-Authelia. The API accepts `X-Authenticated-User` and
-`X-Authenticated-Groups` only when the TCP peer is inside
-`TRUSTED_PROXY_CIDRS`. The required group defaults to `zbm-admin`. Duplicate,
-malformed, group-only, or untrusted authentication headers are rejected.
-`ADMIN_SUBJECT` can additionally pin access to one exact identity.
+There is exactly one admin account, defined entirely by configuration:
+`ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH_B64` (base64 of a full Argon2id PHC
+digest). `POST /api/admin/login` verifies the submitted username/password
+against those values and, on success, sets an HttpOnly, Secure (in
+staging/production), `SameSite=Strict` session cookie containing a JWT
+(`JWT_SECRET`, HS256, `JWT_EXPIRE_MINUTES` lifetime, default 8 hours).
+`RequestContextMiddleware` reads and verifies that cookie on every request;
+`require_admin` additionally checks the token's subject against
+`ADMIN_USERNAME` and its groups against `REQUIRED_ADMIN_GROUP` (default
+`zbm-admin`). `POST /api/admin/logout` clears the cookie. There is no second
+factor and no login-attempt lockout - this is a deliberately simple scheme,
+not a hardened one; a leaked or brute-forced password is enough to reach the
+full admin console.
 
-The API container must not publish a host port in production. Caddy is the only
-container allowed to reach admin routes, and it must overwrite authentication
-headers after successful forward-auth. Public requests should have all such
-headers removed at the proxy as defense in depth.
+Caddy is a plain reverse proxy in front of `/api/admin/*` - it does not
+participate in authentication at all, since the API verifies the session
+cookie itself rather than trusting proxy-injected headers.
 
 In staging/production, every `POST`, `PUT`, `PATCH`, or `DELETE` under
 `/api/admin` must also send:
@@ -40,14 +47,16 @@ In staging/production, every `POST`, `PUT`, `PATCH`, or `DELETE` under
 - `X-ZBM-CSRF: 1`
 - `Sec-Fetch-Site: same-origin` when the browser supplies Fetch Metadata
 
-The exact Origin comparison and custom header defend cookie-backed gateway
-sessions from cross-site requests. The frontend and API should be served from
-the same configured admin origin.
+Because authentication is now cookie-based (cookies attach automatically to
+cross-site requests, unlike a bearer token in a header), this exact-Origin
+check and custom header are what actually prevent a cross-site page from
+riding an admin's session to perform a mutation. The frontend and API must be
+served from the same configured admin origin.
 
-`DEV_AUTH_BYPASS` defaults to false and is rejected by configuration validation
-in staging or production. Never implement password or TOTP storage in this
-service. The independent `X-Playout-Token` is required for machine endpoints
-and must contain at least 32 random characters in staging/production.
+`DEV_AUTH_BYPASS` defaults to false and is rejected by configuration
+validation in staging or production. The independent `X-Playout-Token` is
+required for machine endpoints and must contain at least 32 random characters
+in staging/production.
 
 ## Routes
 
@@ -55,6 +64,7 @@ and must contain at least 32 random characters in staging/production.
 - `GET /health/ready`
 - `GET /api/public/status`
 - `GET /api/public/now-playing`
+- `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/me`
 - `/api/admin/tracks`, `/uploads`, `/ingestion-jobs`, `/playlist`, `/queue`,
   and `/audit`
 - `POST /api/internal/playout/heartbeat`

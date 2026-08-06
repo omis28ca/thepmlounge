@@ -194,7 +194,11 @@ async function apiRequest(path: string, init?: RequestInit) {
   return response;
 }
 
-export function AdminConsole() {
+type AdminConsoleProps = {
+  onLogout: () => void;
+};
+
+export function AdminConsole({ onLogout }: AdminConsoleProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [libraryTracks, setLibraryTracks] = useState<Track[]>([]);
   const [libraryTotal, setLibraryTotal] = useState(0);
@@ -924,9 +928,15 @@ export function AdminConsole() {
           <Link className="view-station-link" href="/" target="_blank">
             View station ↗
           </Link>
-          <a className="sign-out-link" href="/auth/logout">
+          <button
+            className="sign-out-link"
+            onClick={() => {
+              void apiRequest("/admin/logout", { method: "POST" }).finally(onLogout);
+            }}
+            type="button"
+          >
             Sign out
-          </a>
+          </button>
         </div>
       </header>
 
