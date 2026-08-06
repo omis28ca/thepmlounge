@@ -195,10 +195,12 @@ async function apiRequest(path: string, init?: RequestInit) {
 }
 
 type AdminConsoleProps = {
+  stationName: string;
+  initials: string;
   onLogout: () => void;
 };
 
-export function AdminConsole({ onLogout }: AdminConsoleProps) {
+export function AdminConsole({ stationName, initials, onLogout }: AdminConsoleProps) {
   const [tracks, setTracks] = useState<Track[]>([]);
   const [libraryTracks, setLibraryTracks] = useState<Track[]>([]);
   const [libraryTotal, setLibraryTotal] = useState(0);
@@ -910,9 +912,9 @@ export function AdminConsole({ onLogout }: AdminConsoleProps) {
     <main className="admin-shell">
       <header className="admin-topbar">
         <Link className="admin-brand" href="/">
-          <span className="admin-brand-mark">Z</span>
+          <span className="admin-brand-mark">{initials.charAt(0)}</span>
           <span>
-            Zoom Black Magic
+            {stationName}
             <small>Studio Console</small>
           </span>
         </Link>
@@ -974,7 +976,7 @@ export function AdminConsole({ onLogout }: AdminConsoleProps) {
         <div className="admin-workspace">
           <StudioMicBar
             nowTitle={currentTrack?.title ?? "Waiting for playout"}
-            nowArtist={currentTrack?.artist ?? "Zoom Black Magic"}
+            nowArtist={currentTrack?.artist ?? stationName}
             nextTitle={nextTrack?.title ?? "Loop continues automatically"}
           />
           <section className="console-intro">
@@ -1017,7 +1019,7 @@ export function AdminConsole({ onLogout }: AdminConsoleProps) {
               <div className="now-playing-content">
                 <div className="album-art" aria-hidden="true">
                   <div className="album-grooves" />
-                  <span>ZBM</span>
+                  <span>{initials}</span>
                 </div>
                 <div className="now-playing-copy">
                   <p>On air</p>

@@ -1,13 +1,22 @@
 import { PublicPlayer } from "./components/PublicPlayer";
+import { getStationBranding, splitBrandWordmark } from "./lib/branding";
 
 export default function Home() {
   const adminUrl = process.env.NEXT_PUBLIC_ADMIN_URL ?? "/admin";
+  const branding = getStationBranding();
+  const wordmark = splitBrandWordmark(branding.name);
+  const streamUrl = process.env.PUBLIC_STREAM_URL || "/stream";
 
   return (
     <main className="public-site">
       <nav className="public-nav" aria-label="Primary navigation">
-        <a className="brand-lockup" href="#top" aria-label="Zoom Black Magic home">
-          Zoom <span>Black Magic</span>
+        <a
+          className="brand-lockup"
+          href="#top"
+          aria-label={`${branding.name} home`}
+        >
+          {wordmark.lead ? `${wordmark.lead} ` : ""}
+          <span>{wordmark.accent}</span>
         </a>
         <div className="public-nav-actions">
           <a className="owner-link" href={adminUrl}>
@@ -25,17 +34,15 @@ export default function Home() {
         <span className="floating-note note-three" aria-hidden="true">♩</span>
         <span className="floating-note note-four" aria-hidden="true">♬</span>
         <div className="record-halo" aria-hidden="true">
-          <span className="record-label">ZBM</span>
+          <span className="record-label">{branding.initials}</span>
         </div>
         <div className="hero-copy">
-          <div className="hero-tag">On Air. All Night Long.</div>
+          <div className="hero-tag">{branding.tagline}</div>
           <h1>
-            Zoom Black <span>Magic</span>
+            {wordmark.lead ? `${wordmark.lead} ` : ""}
+            <span>{wordmark.accent}</span>
           </h1>
-          <p>
-            Soulful sounds, smooth grooves, and timeless jazz—streaming
-            straight from the heart of the late-night hour.
-          </p>
+          <p>{branding.description}</p>
           <a className="hero-cta" href="#listen">
             <span className="pulse-dot" aria-hidden="true" />
             Tune in now
@@ -49,7 +56,11 @@ export default function Home() {
           <h2 className="section-title">
             Live <em>on the air</em>
           </h2>
-          <PublicPlayer />
+          <PublicPlayer
+            stationName={branding.name}
+            genreTag={branding.genre}
+            initialStreamUrl={streamUrl}
+          />
         </div>
       </section>
 
@@ -57,7 +68,7 @@ export default function Home() {
         <div className="public-container">
           <p className="section-label">Welcome</p>
           <h2 className="section-title">
-            A little <em>black magic</em>
+            A little <em>{wordmark.accent.toLowerCase()}</em>
           </h2>
           <div className="about-copy">
             <p>
@@ -67,9 +78,9 @@ export default function Home() {
               <em>That&apos;s what we&apos;re about.</em>
             </p>
             <p>
-              Zoom Black Magic is your home for handpicked jazz, soul, and the
-              smooth in-between—a warm corner of the internet for grown folks,
-              dreamers, and anyone who appreciates a good groove.
+              {branding.name} is your home for {branding.genre}, a warm
+              corner of the internet for grown folks, dreamers, and anyone
+              who appreciates a good groove.
             </p>
             <div className="music-divider" aria-hidden="true">
               <span />
@@ -120,10 +131,13 @@ export default function Home() {
 
       <footer className="public-footer">
         <a className="footer-logo" href="#top">
-          Zoom Black <em>Magic</em>
+          {wordmark.lead ? `${wordmark.lead} ` : ""}
+          <em>{wordmark.accent}</em>
         </a>
-        <p>Soul · Jazz · Magic</p>
-        <small>© {new Date().getFullYear()} Zoom Black Magic Radio</small>
+        <p>{branding.genre}</p>
+        <small>
+          © {new Date().getFullYear()} {branding.name} Radio
+        </small>
       </footer>
     </main>
   );

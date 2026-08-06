@@ -5,10 +5,11 @@ import { FormEvent, useState } from "react";
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 type AdminLoginProps = {
+  stationName: string;
   onSuccess: () => void;
 };
 
-export function AdminLogin({ onSuccess }: AdminLoginProps) {
+export function AdminLogin({ stationName, onSuccess }: AdminLoginProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -47,7 +48,7 @@ export function AdminLogin({ onSuccess }: AdminLoginProps) {
   return (
     <main className="admin-login-shell">
       <form className="admin-login-card" onSubmit={handleSubmit}>
-        <p className="eyebrow">Zoom Black Magic</p>
+        <p className="eyebrow">{stationName}</p>
         <h1>Studio sign-in</h1>
         <label>
           Username

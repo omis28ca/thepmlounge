@@ -2,9 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const STREAM_URL =
-  process.env.NEXT_PUBLIC_STREAM_URL ??
-  "https://stream.zoomblackmagic.com/stream";
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
 type StationStatus = {
@@ -25,16 +22,31 @@ type ApiNowPlaying = {
 
 type PlayerState = "idle" | "loading" | "playing" | "paused" | "error";
 
-export function PublicPlayer() {
+type PublicPlayerProps = {
+  stationName: string;
+  genreTag: string;
+  // The server-rendered default stream URL (from PUBLIC_STREAM_URL), used
+  // until the first /public/now-playing response arrives - this stack
+  // deploys the same code for multiple stations, so it must never hardcode
+  // any one station's stream domain.
+  initialStreamUrl: string;
+};
+
+export function PublicPlayer({
+  stationName,
+  genreTag,
+  initialStreamUrl,
+}: PublicPlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playerState, setPlayerState] = useState<PlayerState>("idle");
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(0.85);
+  const defaultSong = `${stationName} Radio`;
   const [station, setStation] = useState<StationStatus>({
     listeners: null,
-    song: "Zoom Black Magic Radio",
+    song: defaultSong,
     online: null,
-    streamUrl: STREAM_URL,
+    streamUrl: initialStreamUrl,
   });
 
   const refreshStatus = useCallback(async () => {
@@ -47,15 +59,15 @@ export function PublicPlayer() {
       setStation((current) => ({
         ...current,
         online: data.stream_online,
-        streamUrl: data.stream_url || STREAM_URL,
+        streamUrl: data.stream_url || initialStreamUrl,
         song: data.track
           ? `${data.track.artist} — ${data.track.title}`
-          : "Zoom Black Magic Radio",
+          : defaultSong,
       }));
     } catch {
       // The public player remains usable when metadata is temporarily unavailable.
     }
-  }, []);
+  }, [defaultSong, initialStreamUrl]);
 
   useEffect(() => {
     const initial = window.setTimeout(() => void refreshStatus(), 0);
@@ -108,7 +120,7 @@ export function PublicPlayer() {
     if (audioRef.current) audioRef.current.volume = nextVolume;
   };
 
-  const trackTitle = station.song || "Zoom Black Magic Radio";
+  const trackTitle = station.song || defaultSong;
 
   const statusText =
     station.online === false && playerState !== "loading"
@@ -153,7 +165,7 @@ export function PublicPlayer() {
             />
             <span>{availabilityLabel}</span>
           </div>
-          <span>Jazz · Soul · R&amp;B</span>
+          <span>{genreTag}</span>
         </div>
 
         <div className="radio-player">

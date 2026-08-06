@@ -1,34 +1,34 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { getStationBranding } from "./lib/branding";
+
+const branding = getStationBranding();
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://zoomblackmagic.com"),
+  metadataBase: new URL(`https://${branding.domain}`),
   title: {
-    default: "Zoom Black Magic",
-    template: "%s · Zoom Black Magic",
+    default: branding.name,
+    template: `%s · ${branding.name}`,
   },
-  description:
-    "Soulful sounds, smooth grooves, and timeless jazz—streaming straight from the heart of the late-night hour.",
+  description: branding.description,
   openGraph: {
-    title: "Zoom Black Magic",
-    description:
-      "Handpicked jazz, soul, and the smooth in-between. On air all night long.",
+    title: branding.name,
+    description: branding.description,
     type: "website",
-    siteName: "Zoom Black Magic",
+    siteName: branding.name,
     images: [
       {
         url: "/og.png",
         width: 1731,
         height: 909,
-        alt: "Zoom Black Magic — on air all night long",
+        alt: `${branding.name} — ${branding.tagline}`,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Zoom Black Magic",
-    description:
-      "Handpicked jazz, soul, and the smooth in-between. On air all night long.",
+    title: branding.name,
+    description: branding.description,
     images: ["/og.png"],
   },
 };

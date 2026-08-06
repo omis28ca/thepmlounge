@@ -6,7 +6,12 @@ import { AdminLogin } from "./AdminLogin";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "/api";
 
-export function AdminGate() {
+type AdminGateProps = {
+  stationName: string;
+  initials: string;
+};
+
+export function AdminGate({ stationName, initials }: AdminGateProps) {
   // Defaults to the login view: it's what a signed-out visitor should see,
   // and it's the only variant that's meaningful to server-render, since
   // proving an existing session is valid always requires a client fetch.
@@ -27,7 +32,15 @@ export function AdminGate() {
   }, [checkSession]);
 
   if (!authenticated) {
-    return <AdminLogin onSuccess={() => setAuthenticated(true)} />;
+    return (
+      <AdminLogin stationName={stationName} onSuccess={() => setAuthenticated(true)} />
+    );
   }
-  return <AdminConsole onLogout={() => setAuthenticated(false)} />;
+  return (
+    <AdminConsole
+      stationName={stationName}
+      initials={initials}
+      onLogout={() => setAuthenticated(false)}
+    />
+  );
 }

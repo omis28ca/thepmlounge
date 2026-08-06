@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { AdminGate } from "../components/AdminGate";
+import { getStationBranding } from "../lib/branding";
+
+const branding = getStationBranding();
 
 export const metadata: Metadata = {
   title: "Studio Console",
-  description: "Private owner console for Zoom Black Magic Radio.",
+  description: `Private owner console for ${branding.name} Radio.`,
   robots: {
     index: false,
     follow: false,
@@ -11,5 +14,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <AdminGate />;
+  return <AdminGate stationName={branding.name} initials={branding.initials} />;
 }
