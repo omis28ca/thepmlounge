@@ -178,8 +178,9 @@ services:
       WORKER_ID: ${INGESTION_WORKER_ID:-ingestion-1}
     command: ["python", "-m", "app.worker.main"]
     networks:
-      - app
-      - data
+      app:
+        ipv4_address: 172.29.10.18
+      data:
     depends_on:
       api:
         condition: service_healthy
@@ -470,6 +471,7 @@ services:
       app:
         ipv4_address: 172.29.10.17
       playout:
+        ipv4_address: 172.29.30.3
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/status-json.xsl"]
       interval: 10s
@@ -494,7 +496,8 @@ services:
     ports:
       - "127.0.0.1:${DEV_ICECAST_PORT:-8000}:8000"
     networks:
-      - playout
+      playout:
+        ipv4_address: 172.29.30.10
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/status-json.xsl"]
       interval: 10s
@@ -529,7 +532,8 @@ services:
       - playout_state:/var/lib/zoom-radio:ro
       - playout_runtime:/run/zbm-playout
     networks:
-      - playout
+      playout:
+        ipv4_address: 172.29.30.11
     depends_on:
       playout-init:
         condition: service_completed_successfully
@@ -562,6 +566,7 @@ services:
         ipv4_address: 172.29.10.15
       data:
       playout:
+        ipv4_address: 172.29.30.12
     depends_on:
       api:
         condition: service_healthy
@@ -613,7 +618,8 @@ services:
       - playout_state:/var/lib/zoom-radio:ro
       - playout_runtime:/run/zbm-playout
     networks:
-      - playout
+      playout:
+        ipv4_address: 172.29.30.5
     depends_on:
       playout-init:
         condition: service_completed_successfully
@@ -648,6 +654,7 @@ services:
         ipv4_address: 172.29.10.16
       data:
       playout:
+        ipv4_address: 172.29.30.4
     depends_on:
       api:
         condition: service_healthy
