@@ -67,7 +67,9 @@ export class WhipPublisher {
     if (!("RTCPeerConnection" in window)) {
       throw new Error("This browser does not support live microphone broadcasting.");
     }
-    const peer = new RTCPeerConnection();
+    const peer = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    });
     this.peer = peer;
     for (const track of this.options.stream.getAudioTracks()) {
       peer.addTransceiver(track, {

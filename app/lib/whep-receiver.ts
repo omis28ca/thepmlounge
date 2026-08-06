@@ -62,7 +62,9 @@ export class WhepReceiver {
     const audioTrackReady = new Promise<void>((resolve) => {
       resolveAudioTrack = resolve;
     });
-    const peer = new RTCPeerConnection();
+    const peer = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    });
     this.peer = peer;
     peer.addTransceiver("audio", { direction: "recvonly" });
     peer.addEventListener("track", (event) => {
