@@ -1,21 +1,21 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,600&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400;1,500&family=Hanken+Grotesk:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&display=swap");
 
 :root {
-  --black: #050504;
-  --ink: #0d0b09;
-  --ink-2: #15110d;
-  --ink-3: #1d1812;
-  --gold: #d4a64a;
-  --gold-bright: #f0c869;
-  --gold-muted: #8e6c2d;
-  --cream: #f5f1e8;
+  --black: #000000;
+  --ink: #0a0908;
+  --ink-2: #131110;
+  --ink-3: #1a1613;
+  --gold: #d7b06e;
+  --gold-bright: #fbc03c;
+  --gold-muted: #8a6a35;
+  --cream: #ffffff;
   --paper: #fffaf0;
   --smoke: #b5ad9e;
   --green: #85b77d;
   --red: #d87f76;
-  --line: rgba(212, 166, 74, 0.19);
-  --font-serif: "Playfair Display", Georgia, serif;
-  --font-sans: "Inter", system-ui, sans-serif;
+  --line: rgba(215, 176, 110, 0.19);
+  --font-serif: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Hanken Grotesk", system-ui, sans-serif;
 }
 
 * {
@@ -74,8 +74,8 @@ select:focus-visible {
   min-height: 100vh;
   overflow: hidden;
   background:
-    radial-gradient(circle at 12% 9%, rgba(212, 166, 74, 0.09), transparent 24rem),
-    radial-gradient(circle at 90% 70%, rgba(212, 166, 74, 0.06), transparent 30rem),
+    radial-gradient(circle at 12% 9%, rgba(215, 176, 110, 0.09), transparent 24rem),
+    radial-gradient(circle at 90% 70%, rgba(215, 176, 110, 0.06), transparent 30rem),
     var(--black);
 }
 
@@ -88,7 +88,7 @@ select:focus-visible {
   justify-content: space-between;
   min-height: 74px;
   padding: 1rem 2.5rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.14);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.14);
   background: rgba(2, 2, 2, 0.76);
   backdrop-filter: blur(16px);
 }
@@ -113,7 +113,7 @@ select:focus-visible {
 
 .owner-link {
   position: relative;
-  color: rgba(245, 241, 232, 0.72);
+  color: rgba(255, 255, 255, 0.72);
   font-size: 0.72rem;
   letter-spacing: 0.16em;
   text-decoration: none;
@@ -177,7 +177,7 @@ select:focus-visible {
   left: 50%;
   width: 130vw;
   height: 42rem;
-  border: 1px solid rgba(212, 166, 74, 0.09);
+  border: 1px solid rgba(215, 176, 110, 0.09);
   border-radius: 50%;
   pointer-events: none;
 }
@@ -217,8 +217,9 @@ select:focus-visible {
 .hero h1 {
   margin: 0 0 1.7rem;
   color: #fff;
-  font: 900 clamp(3.3rem, 10vw, 8.5rem) / 0.96 var(--font-serif);
-  letter-spacing: -0.035em;
+  font: 600 clamp(3rem, 9vw, 7.5rem) / 1.02 var(--font-serif);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .hero h1 span {
@@ -227,8 +228,8 @@ select:focus-visible {
   background: linear-gradient(125deg, var(--gold), var(--gold-bright), var(--gold));
   background-size: 220% 220%;
   color: var(--gold);
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 500;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -238,7 +239,7 @@ select:focus-visible {
 .hero-copy > p {
   max-width: 42rem;
   margin: 0 auto 2.8rem;
-  color: rgba(245, 241, 232, 0.83);
+  color: rgba(255, 255, 255, 0.83);
   font-size: clamp(1rem, 1.5vw, 1.18rem);
   font-weight: 300;
 }
@@ -286,7 +287,7 @@ select:focus-visible {
   height: 8px;
   border-radius: 50%;
   background: var(--gold-bright);
-  box-shadow: 0 0 14px rgba(240, 200, 105, 0.85);
+  box-shadow: 0 0 14px rgba(251, 192, 60, 0.85);
   animation: pulse 1.8s ease-in-out infinite;
 }
 
@@ -302,7 +303,7 @@ select:focus-visible {
 }
 
 .live-indicator.is-checking {
-  background: rgba(245, 241, 232, 0.38);
+  background: rgba(255, 255, 255, 0.38);
   box-shadow: none;
 }
 
@@ -315,17 +316,17 @@ select:focus-visible {
   width: min(58rem, 86vw);
   aspect-ratio: 1;
   place-items: center;
-  border: 1px solid rgba(212, 166, 74, 0.19);
+  border: 1px solid rgba(215, 176, 110, 0.19);
   border-radius: 50%;
   background:
     repeating-radial-gradient(
       circle,
       transparent 0 12px,
-      rgba(212, 166, 74, 0.08) 13px 14px
+      rgba(215, 176, 110, 0.08) 13px 14px
     ),
     radial-gradient(circle, #15120e 0 17%, #070706 17.5% 62%, #020202 63%);
   box-shadow:
-    0 0 120px rgba(212, 166, 74, 0.11),
+    0 0 120px rgba(215, 176, 110, 0.11),
     inset 0 0 70px rgba(255, 255, 255, 0.025);
   opacity: 0.76;
   transform: translateX(-50%);
@@ -404,14 +405,16 @@ select:focus-visible {
 .section-title {
   margin: 0 0 3.2rem;
   color: #fff;
-  font: 700 clamp(2.2rem, 5vw, 3.7rem) / 1.05 var(--font-serif);
-  letter-spacing: -0.02em;
+  font: 600 clamp(2.1rem, 4.6vw, 3.4rem) / 1.15 var(--font-serif);
+  letter-spacing: 0.03em;
   text-align: center;
+  text-transform: uppercase;
 }
 
 .section-title em {
   color: var(--gold);
-  font-weight: 400;
+  font-style: normal;
+  font-weight: 500;
 }
 
 .player-section {
@@ -425,10 +428,10 @@ select:focus-visible {
   align-items: center;
   margin: -1.3rem auto 2.4rem;
   padding: 0.7rem 1.4rem;
-  border: 1px solid rgba(212, 166, 74, 0.26);
+  border: 1px solid rgba(215, 176, 110, 0.26);
   border-radius: 999px;
   background: rgba(15, 13, 10, 0.66);
-  color: rgba(245, 241, 232, 0.72);
+  color: rgba(255, 255, 255, 0.72);
   font-size: 0.74rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -446,12 +449,12 @@ select:focus-visible {
 .player-frame {
   position: relative;
   padding: 2.4rem;
-  border: 1px solid rgba(212, 166, 74, 0.3);
+  border: 1px solid rgba(215, 176, 110, 0.3);
   border-radius: 5px;
   background: linear-gradient(145deg, var(--ink-2), #100d0a);
   box-shadow:
     0 26px 70px rgba(0, 0, 0, 0.55),
-    0 0 90px rgba(212, 166, 74, 0.055);
+    0 0 90px rgba(215, 176, 110, 0.055);
 }
 
 .player-frame::before {
@@ -469,8 +472,8 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding-bottom: 1.4rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.15);
-  color: rgba(245, 241, 232, 0.58);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.15);
+  color: rgba(255, 255, 255, 0.58);
   font-size: 0.75rem;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -488,10 +491,10 @@ select:focus-visible {
   gap: 1.25rem;
   margin-top: 1.5rem;
   padding: 2rem 2.4rem;
-  border: 1px solid rgba(212, 166, 74, 0.18);
+  border: 1px solid rgba(215, 176, 110, 0.18);
   border-radius: 3px;
   background:
-    linear-gradient(115deg, rgba(212, 166, 74, 0.045), transparent 32%),
+    linear-gradient(115deg, rgba(215, 176, 110, 0.045), transparent 32%),
     #070706;
 }
 
@@ -574,7 +577,7 @@ select:focus-visible {
   gap: 0.65rem;
   align-items: center;
   margin: 0;
-  color: rgba(245, 241, 232, 0.55);
+  color: rgba(255, 255, 255, 0.55);
   font-size: 0.72rem;
   letter-spacing: 0.09em;
 }
@@ -621,7 +624,7 @@ select:focus-visible {
   gap: 0.9rem;
   align-items: center;
   padding: 0.85rem 1rem;
-  border: 1px solid rgba(212, 166, 74, 0.55);
+  border: 1px solid rgba(215, 176, 110, 0.55);
   border-radius: 5px;
   background: rgba(21, 17, 13, 0.97);
   box-shadow: 0 15px 50px rgba(0, 0, 0, 0.65);
@@ -632,7 +635,7 @@ select:focus-visible {
 .unmute-bar p {
   flex: 1;
   margin: 0;
-  color: rgba(245, 241, 232, 0.74);
+  color: rgba(255, 255, 255, 0.74);
   font-size: 0.8rem;
 }
 
@@ -656,7 +659,7 @@ select:focus-visible {
 .about-copy {
   max-width: 50rem;
   margin: 0 auto;
-  color: rgba(245, 241, 232, 0.7);
+  color: rgba(255, 255, 255, 0.7);
   font: 300 clamp(1.05rem, 1.8vw, 1.22rem) / 1.95 var(--font-sans);
   text-align: center;
 }
@@ -706,7 +709,7 @@ select:focus-visible {
   min-height: 18rem;
   padding: 2.4rem 2rem;
   overflow: hidden;
-  border: 1px solid rgba(212, 166, 74, 0.19);
+  border: 1px solid rgba(215, 176, 110, 0.19);
   border-radius: 4px;
   background: linear-gradient(145deg, rgba(28, 23, 17, 0.92), rgba(10, 9, 7, 0.95));
   text-align: center;
@@ -722,12 +725,12 @@ select:focus-visible {
   bottom: -5rem;
   width: 10rem;
   height: 10rem;
-  border: 1px solid rgba(212, 166, 74, 0.12);
+  border: 1px solid rgba(215, 176, 110, 0.12);
   border-radius: 50%;
 }
 
 .vibe-card:hover {
-  border-color: rgba(212, 166, 74, 0.55);
+  border-color: rgba(215, 176, 110, 0.55);
   transform: translateY(-5px);
 }
 
@@ -746,7 +749,7 @@ select:focus-visible {
 
 .vibe-card p {
   margin: 0;
-  color: rgba(245, 241, 232, 0.58);
+  color: rgba(255, 255, 255, 0.58);
   font-size: 0.9rem;
   line-height: 1.8;
 }
@@ -756,7 +759,7 @@ select:focus-visible {
   gap: 0.9rem;
   place-items: center;
   padding: 4rem 2rem;
-  border-top: 1px solid rgba(212, 166, 74, 0.14);
+  border-top: 1px solid rgba(215, 176, 110, 0.14);
   background: #030303;
 }
 
@@ -772,7 +775,7 @@ select:focus-visible {
 .public-footer p,
 .public-footer small {
   margin: 0;
-  color: rgba(245, 241, 232, 0.45);
+  color: rgba(255, 255, 255, 0.45);
   font-size: 0.68rem;
   letter-spacing: 0.2em;
   text-transform: uppercase;
@@ -783,7 +786,7 @@ select:focus-visible {
 .admin-shell {
   min-height: 100vh;
   background:
-    radial-gradient(circle at 85% -20%, rgba(212, 166, 74, 0.1), transparent 28rem),
+    radial-gradient(circle at 85% -20%, rgba(215, 176, 110, 0.1), transparent 28rem),
     #0b0a08;
   color: var(--cream);
 }
@@ -797,7 +800,7 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 0 2rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.16);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.16);
   background: rgba(9, 8, 7, 0.93);
   backdrop-filter: blur(18px);
 }
@@ -816,7 +819,7 @@ select:focus-visible {
   width: 38px;
   height: 38px;
   place-items: center;
-  border: 1px solid rgba(212, 166, 74, 0.65);
+  border: 1px solid rgba(215, 176, 110, 0.65);
   border-radius: 50%;
   background: radial-gradient(circle at 34% 28%, #efd077, #6d4d1c);
   color: #090806;
@@ -843,9 +846,9 @@ select:focus-visible {
   gap: 0.5rem;
   align-items: center;
   padding: 0.45rem 0.75rem;
-  border: 1px solid rgba(212, 166, 74, 0.2);
+  border: 1px solid rgba(215, 176, 110, 0.2);
   border-radius: 999px;
-  color: rgba(245, 241, 232, 0.54);
+  color: rgba(255, 255, 255, 0.54);
   font-size: 0.66rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -865,7 +868,7 @@ select:focus-visible {
 
 .view-station-link,
 .sign-out-link {
-  color: rgba(245, 241, 232, 0.6);
+  color: rgba(255, 255, 255, 0.6);
   font-size: 0.72rem;
   letter-spacing: 0.08em;
   text-decoration: none;
@@ -884,7 +887,7 @@ select:focus-visible {
   place-items: center;
   padding: 2rem;
   background:
-    radial-gradient(circle at 85% -20%, rgba(212, 166, 74, 0.1), transparent 28rem),
+    radial-gradient(circle at 85% -20%, rgba(215, 176, 110, 0.1), transparent 28rem),
     #0b0a08;
 }
 
@@ -895,7 +898,7 @@ select:focus-visible {
   flex-direction: column;
   gap: 1rem;
   padding: 2.5rem;
-  border: 1px solid rgba(212, 166, 74, 0.19);
+  border: 1px solid rgba(215, 176, 110, 0.19);
   border-radius: 1rem;
   background: rgba(13, 11, 9, 0.85);
   backdrop-filter: blur(18px);
@@ -919,13 +922,13 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  color: rgba(245, 241, 232, 0.75);
+  color: rgba(255, 255, 255, 0.75);
   font-size: 0.78rem;
 }
 
 .admin-login-card input {
   padding: 0.65rem 0.8rem;
-  border: 1px solid rgba(212, 166, 74, 0.25);
+  border: 1px solid rgba(215, 176, 110, 0.25);
   border-radius: 0.5rem;
   background: rgba(255, 250, 240, 0.04);
   color: var(--cream);
@@ -938,7 +941,7 @@ select:focus-visible {
 
 .admin-login-card button[type="submit"] {
   padding: 0.75rem 1rem;
-  border: 1px solid rgba(212, 166, 74, 0.65);
+  border: 1px solid rgba(215, 176, 110, 0.65);
   border-radius: 0.5rem;
   background: radial-gradient(circle at 34% 28%, #efd077, #6d4d1c);
   color: #090806;
@@ -976,7 +979,7 @@ select:focus-visible {
   flex-direction: column;
   gap: 0.4rem;
   padding: 1.5rem 1rem;
-  border-right: 1px solid rgba(212, 166, 74, 0.12);
+  border-right: 1px solid rgba(215, 176, 110, 0.12);
   background: rgba(8, 7, 6, 0.68);
 }
 
@@ -990,7 +993,7 @@ select:focus-visible {
   border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: rgba(245, 241, 232, 0.48);
+  color: rgba(255, 255, 255, 0.48);
   cursor: pointer;
   font-size: 0.78rem;
   text-align: left;
@@ -1012,8 +1015,8 @@ select:focus-visible {
 .admin-sidebar button:hover,
 .admin-sidebar a:hover,
 .admin-sidebar button.active {
-  border-color: rgba(212, 166, 74, 0.15);
-  background: rgba(212, 166, 74, 0.075);
+  border-color: rgba(215, 176, 110, 0.15);
+  background: rgba(215, 176, 110, 0.075);
   color: var(--cream);
 }
 
@@ -1041,10 +1044,10 @@ select:focus-visible {
   align-items: center;
   margin: -1.5rem 0 2rem;
   padding: 1rem 1.1rem;
-  border: 1px solid rgba(212, 166, 74, 0.26);
+  border: 1px solid rgba(215, 176, 110, 0.26);
   border-radius: 8px;
   background:
-    linear-gradient(90deg, rgba(212, 166, 74, 0.07), transparent 28%),
+    linear-gradient(90deg, rgba(215, 176, 110, 0.07), transparent 28%),
     rgba(13, 11, 9, 0.97);
   box-shadow: 0 16px 50px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(18px);
@@ -1097,7 +1100,7 @@ select:focus-visible {
 
 .studio-program-line small {
   margin-bottom: 0.15rem;
-  color: rgba(245, 241, 232, 0.35);
+  color: rgba(255, 255, 255, 0.35);
   font-size: 0.5rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1110,7 +1113,7 @@ select:focus-visible {
 
 .studio-program-line em {
   margin-top: 0.12rem;
-  color: rgba(245, 241, 232, 0.44);
+  color: rgba(255, 255, 255, 0.44);
   font-size: 0.58rem;
   font-style: normal;
 }
@@ -1126,7 +1129,7 @@ select:focus-visible {
   width: fit-content;
   gap: 0.45rem;
   align-items: center;
-  color: rgba(245, 241, 232, 0.72);
+  color: rgba(255, 255, 255, 0.72);
   font-size: 0.63rem;
   font-weight: 800;
   letter-spacing: 0.12em;
@@ -1137,7 +1140,7 @@ select:focus-visible {
   height: 8px;
   border-radius: 50%;
   background: var(--gold-muted);
-  box-shadow: 0 0 12px rgba(212, 166, 74, 0.35);
+  box-shadow: 0 0 12px rgba(215, 176, 110, 0.35);
 }
 
 .mic-is-live .studio-mic-status {
@@ -1152,7 +1155,7 @@ select:focus-visible {
 
 .studio-mic-device {
   overflow: hidden;
-  color: rgba(245, 241, 232, 0.45);
+  color: rgba(255, 255, 255, 0.45);
   font-size: 0.6rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1224,11 +1227,11 @@ select:focus-visible {
 .studio-mic-actions kbd,
 .studio-hotkey-picker kbd {
   padding: 0.28rem 0.42rem;
-  border: 1px solid rgba(212, 166, 74, 0.2);
-  border-bottom-color: rgba(212, 166, 74, 0.45);
+  border: 1px solid rgba(215, 176, 110, 0.2);
+  border-bottom-color: rgba(215, 176, 110, 0.45);
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.035);
-  color: rgba(245, 241, 232, 0.62);
+  color: rgba(255, 255, 255, 0.62);
   font: 600 0.55rem var(--font-sans);
   white-space: nowrap;
 }
@@ -1237,12 +1240,12 @@ select:focus-visible {
   grid-column: 1 / -1;
   border: 0;
   background: transparent;
-  color: rgba(245, 241, 232, 0.43);
+  color: rgba(255, 255, 255, 0.43);
   cursor: pointer;
   font-size: 0.57rem;
   text-align: right;
   text-decoration: underline;
-  text-decoration-color: rgba(212, 166, 74, 0.25);
+  text-decoration-color: rgba(215, 176, 110, 0.25);
   text-underline-offset: 3px;
 }
 
@@ -1258,7 +1261,7 @@ select:focus-visible {
   gap: 0.8rem 1rem;
   align-items: center;
   padding-top: 0.9rem;
-  border-top: 1px solid rgba(212, 166, 74, 0.16);
+  border-top: 1px solid rgba(215, 176, 110, 0.16);
 }
 
 .studio-monitor audio {
@@ -1280,7 +1283,7 @@ select:focus-visible {
 
 .studio-monitor-copy small {
   margin-top: 0.18rem;
-  color: rgba(245, 241, 232, 0.45);
+  color: rgba(255, 255, 255, 0.45);
   font-size: 0.57rem;
 }
 
@@ -1288,7 +1291,7 @@ select:focus-visible {
   display: grid;
   min-width: 0;
   gap: 0.28rem;
-  color: rgba(245, 241, 232, 0.48);
+  color: rgba(255, 255, 255, 0.48);
   font-size: 0.59rem;
   line-height: 1.35;
 }
@@ -1298,7 +1301,7 @@ select:focus-visible {
   width: fit-content;
   gap: 0.45rem;
   align-items: center;
-  color: rgba(245, 241, 232, 0.7);
+  color: rgba(255, 255, 255, 0.7);
   font-size: 0.61rem;
   font-weight: 800;
   letter-spacing: 0.11em;
@@ -1308,7 +1311,7 @@ select:focus-visible {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(245, 241, 232, 0.28);
+  background: rgba(255, 255, 255, 0.28);
 }
 
 .studio-monitor.monitor-listening .studio-monitor-status i {
@@ -1319,13 +1322,13 @@ select:focus-visible {
 .studio-monitor.monitor-connecting .studio-monitor-status i,
 .studio-monitor.monitor-reconnecting .studio-monitor-status i {
   background: var(--gold);
-  box-shadow: 0 0 14px rgba(212, 166, 74, 0.5);
+  box-shadow: 0 0 14px rgba(215, 176, 110, 0.5);
   animation: pulse 1.1s infinite;
 }
 
 .studio-monitor.monitor-safety-muted .studio-monitor-status i {
   background: var(--gold);
-  box-shadow: 0 0 14px rgba(212, 166, 74, 0.55);
+  box-shadow: 0 0 14px rgba(215, 176, 110, 0.55);
 }
 
 .studio-monitor-toggle {
@@ -1346,8 +1349,8 @@ select:focus-visible {
 }
 
 .studio-monitor-toggle[aria-pressed="true"] {
-  border-color: rgba(245, 241, 232, 0.24);
-  color: rgba(245, 241, 232, 0.8);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.8);
 }
 
 .studio-monitor-toggle:focus-visible,
@@ -1361,7 +1364,7 @@ select:focus-visible {
 .studio-monitor-volume {
   display: grid;
   gap: 0.35rem;
-  color: rgba(245, 241, 232, 0.54);
+  color: rgba(255, 255, 255, 0.54);
   font-size: 0.56rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -1383,7 +1386,7 @@ select:focus-visible {
 
 .studio-monitor-output > span {
   overflow: hidden;
-  color: rgba(245, 241, 232, 0.72);
+  color: rgba(255, 255, 255, 0.72);
   font-size: 0.61rem;
   font-weight: 700;
   text-overflow: ellipsis;
@@ -1400,10 +1403,10 @@ select:focus-visible {
 .studio-monitor-output select {
   min-height: 34px;
   padding: 0.42rem 0.55rem;
-  border: 1px solid rgba(212, 166, 74, 0.24);
+  border: 1px solid rgba(215, 176, 110, 0.24);
   border-radius: 4px;
   background: transparent;
-  color: rgba(245, 241, 232, 0.72);
+  color: rgba(255, 255, 255, 0.72);
   cursor: pointer;
   font-size: 0.55rem;
 }
@@ -1419,7 +1422,7 @@ select:focus-visible {
 }
 
 .studio-monitor-output small {
-  color: rgba(245, 241, 232, 0.42);
+  color: rgba(255, 255, 255, 0.42);
   font-size: 0.53rem;
   line-height: 1.35;
 }
@@ -1435,7 +1438,7 @@ select:focus-visible {
   gap: 1rem;
   align-items: end;
   padding-top: 1rem;
-  border-top: 1px solid rgba(212, 166, 74, 0.16);
+  border-top: 1px solid rgba(215, 176, 110, 0.16);
 }
 
 .studio-mic-settings h2 {
@@ -1446,7 +1449,7 @@ select:focus-visible {
 
 .studio-mic-settings p {
   margin: 0.35rem 0 0;
-  color: rgba(245, 241, 232, 0.42);
+  color: rgba(255, 255, 255, 0.42);
   font-size: 0.58rem;
   line-height: 1.5;
 }
@@ -1454,7 +1457,7 @@ select:focus-visible {
 .studio-mic-settings > label {
   display: grid;
   gap: 0.45rem;
-  color: rgba(245, 241, 232, 0.58);
+  color: rgba(255, 255, 255, 0.58);
   font-size: 0.58rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -1465,7 +1468,7 @@ select:focus-visible {
   width: 100%;
   min-height: 42px;
   padding: 0.55rem 0.65rem;
-  border: 1px solid rgba(212, 166, 74, 0.2);
+  border: 1px solid rgba(215, 176, 110, 0.2);
   border-radius: 4px;
   outline: 0;
   background: #0b0907;
@@ -1485,10 +1488,10 @@ select:focus-visible {
 .studio-mic-settings-actions button {
   min-height: 42px;
   padding: 0.55rem 0.7rem;
-  border: 1px solid rgba(212, 166, 74, 0.2);
+  border: 1px solid rgba(215, 176, 110, 0.2);
   border-radius: 4px;
   background: transparent;
-  color: rgba(245, 241, 232, 0.7);
+  color: rgba(255, 255, 255, 0.7);
   cursor: pointer;
   font-size: 0.62rem;
 }
@@ -1522,9 +1525,9 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 0.8rem 0.9rem;
-  border: 1px solid rgba(212, 166, 74, 0.24);
+  border: 1px solid rgba(215, 176, 110, 0.24);
   border-radius: 5px;
-  background: rgba(212, 166, 74, 0.06);
+  background: rgba(215, 176, 110, 0.06);
 }
 
 .studio-mic-permission-help div,
@@ -1540,7 +1543,7 @@ select:focus-visible {
 
 .studio-mic-permission-help span {
   margin-top: 0.2rem;
-  color: rgba(245, 241, 232, 0.48);
+  color: rgba(255, 255, 255, 0.48);
   font-size: 0.57rem;
 }
 
@@ -1654,7 +1657,7 @@ select:focus-visible {
 .up-next-card,
 .workspace-panel,
 .drop-zone {
-  border: 1px solid rgba(212, 166, 74, 0.16);
+  border: 1px solid rgba(215, 176, 110, 0.16);
   border-radius: 6px;
   background:
     linear-gradient(145deg, rgba(28, 23, 17, 0.72), rgba(12, 10, 8, 0.9));
@@ -1667,8 +1670,8 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 0.7rem 1rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.12);
-  color: rgba(245, 241, 232, 0.58);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.12);
+  color: rgba(255, 255, 255, 0.58);
   font-size: 0.65rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1711,10 +1714,10 @@ select:focus-visible {
   aspect-ratio: 1;
   overflow: hidden;
   place-items: center;
-  border: 1px solid rgba(212, 166, 74, 0.25);
+  border: 1px solid rgba(215, 176, 110, 0.25);
   border-radius: 4px;
   background:
-    radial-gradient(circle at 30% 20%, rgba(240, 200, 105, 0.27), transparent 35%),
+    radial-gradient(circle at 30% 20%, rgba(251, 192, 60, 0.27), transparent 35%),
     #0b0907;
 }
 
@@ -1740,7 +1743,7 @@ select:focus-visible {
   background: repeating-radial-gradient(
     circle,
     #060505 0 6px,
-    rgba(212, 166, 74, 0.13) 7px,
+    rgba(215, 176, 110, 0.13) 7px,
     #060505 8px
   );
   animation: record-turn 25s linear infinite;
@@ -1765,7 +1768,7 @@ select:focus-visible {
 
 .now-playing-copy h3 {
   margin: 0.35rem 0 1.1rem;
-  color: rgba(245, 241, 232, 0.52);
+  color: rgba(255, 255, 255, 0.52);
   font-size: 0.82rem;
   font-weight: 400;
 }
@@ -1775,7 +1778,7 @@ select:focus-visible {
   height: 3px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(245, 241, 232, 0.1);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .playback-timeline span {
@@ -1789,7 +1792,7 @@ select:focus-visible {
   display: flex;
   justify-content: space-between;
   margin-top: 0.45rem;
-  color: rgba(245, 241, 232, 0.35);
+  color: rgba(255, 255, 255, 0.35);
   font-size: 0.62rem;
 }
 
@@ -1824,7 +1827,7 @@ select:focus-visible {
 .priority-track p,
 .priority-track > span:last-child {
   margin: 0.2rem 0 0;
-  color: rgba(245, 241, 232, 0.4);
+  color: rgba(255, 255, 255, 0.4);
   font-size: 0.67rem;
 }
 
@@ -1832,7 +1835,7 @@ select:focus-visible {
   flex: 1;
   margin: 0;
   padding: 1.6rem 1rem;
-  color: rgba(245, 241, 232, 0.4);
+  color: rgba(255, 255, 255, 0.4);
   font-size: 0.78rem;
   line-height: 1.7;
 }
@@ -1843,10 +1846,10 @@ select:focus-visible {
   align-items: flex-start;
   margin: auto 0.8rem 0.8rem;
   padding: 0.8rem;
-  border: 1px solid rgba(212, 166, 74, 0.12);
+  border: 1px solid rgba(215, 176, 110, 0.12);
   border-radius: 4px;
-  background: rgba(212, 166, 74, 0.05);
-  color: rgba(245, 241, 232, 0.4);
+  background: rgba(215, 176, 110, 0.05);
+  color: rgba(255, 255, 255, 0.4);
   font-size: 0.65rem;
   line-height: 1.55;
 }
@@ -1864,7 +1867,7 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 1.3rem 1.4rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.12);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.12);
 }
 
 .panel-heading h2 {
@@ -1879,7 +1882,7 @@ select:focus-visible {
   gap: 0.55rem;
   align-items: center;
   padding: 0.55rem 0.7rem;
-  border: 1px solid rgba(212, 166, 74, 0.14);
+  border: 1px solid rgba(215, 176, 110, 0.14);
   border-radius: 4px;
   background: rgba(3, 3, 3, 0.28);
   color: var(--gold-muted);
@@ -1895,15 +1898,15 @@ select:focus-visible {
 }
 
 .track-search input::placeholder {
-  color: rgba(245, 241, 232, 0.28);
+  color: rgba(255, 255, 255, 0.28);
 }
 
 .library-controls {
   display: grid;
   gap: 0.85rem;
   padding: 1rem 1.1rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.12);
-  background: rgba(212, 166, 74, 0.025);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.12);
+  background: rgba(215, 176, 110, 0.025);
 }
 
 .library-filters {
@@ -1917,7 +1920,7 @@ select:focus-visible {
 }
 
 .library-filters > span {
-  color: rgba(245, 241, 232, 0.55);
+  color: rgba(255, 255, 255, 0.55);
   font-size: 0.7rem;
   font-weight: 700;
 }
@@ -1931,10 +1934,10 @@ select:focus-visible {
 .library-filters button {
   min-height: 42px;
   padding: 0.55rem 0.8rem;
-  border: 1px solid rgba(212, 166, 74, 0.18);
+  border: 1px solid rgba(215, 176, 110, 0.18);
   border-radius: 5px;
   background: rgba(3, 3, 3, 0.3);
-  color: rgba(245, 241, 232, 0.62);
+  color: rgba(255, 255, 255, 0.62);
   cursor: pointer;
   font-size: 0.7rem;
   font-weight: 700;
@@ -1947,7 +1950,7 @@ select:focus-visible {
 }
 
 .library-filters button.active {
-  background: rgba(212, 166, 74, 0.12);
+  background: rgba(215, 176, 110, 0.12);
 }
 
 .library-bulk-actions {
@@ -1955,7 +1958,7 @@ select:focus-visible {
   gap: 0.9rem;
   align-items: center;
   padding: 0.75rem;
-  border: 1px solid rgba(212, 166, 74, 0.13);
+  border: 1px solid rgba(215, 176, 110, 0.13);
   border-radius: 6px;
   background: rgba(3, 3, 3, 0.32);
 }
@@ -1965,7 +1968,7 @@ select:focus-visible {
   min-height: 44px;
   gap: 0.65rem;
   align-items: center;
-  color: rgba(245, 241, 232, 0.82);
+  color: rgba(255, 255, 255, 0.82);
   cursor: pointer;
   font-size: 0.75rem;
   font-weight: 700;
@@ -1992,7 +1995,7 @@ select:focus-visible {
 }
 
 .selection-count {
-  color: rgba(245, 241, 232, 0.48);
+  color: rgba(255, 255, 255, 0.48);
   font-size: 0.7rem;
 }
 
@@ -2025,8 +2028,8 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 0.8rem 1.1rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.12);
-  background: rgba(212, 166, 74, 0.045);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.12);
+  background: rgba(215, 176, 110, 0.045);
 }
 
 .loop-render-guard div {
@@ -2035,19 +2038,19 @@ select:focus-visible {
 }
 
 .loop-render-guard strong {
-  color: rgba(245, 241, 232, 0.78);
+  color: rgba(255, 255, 255, 0.78);
   font: 600 0.68rem var(--font-sans);
 }
 
 .loop-render-guard span {
-  color: rgba(245, 241, 232, 0.4);
+  color: rgba(255, 255, 255, 0.4);
   font-size: 0.62rem;
 }
 
 .loop-render-guard button {
   flex: 0 0 auto;
   padding: 0.45rem 0.7rem;
-  border: 1px solid rgba(212, 166, 74, 0.24);
+  border: 1px solid rgba(215, 176, 110, 0.24);
   border-radius: 3px;
   background: transparent;
   color: var(--gold-bright);
@@ -2066,8 +2069,8 @@ select:focus-visible {
 .track-list-header {
   min-height: 38px;
   padding: 0 1.1rem;
-  border-bottom: 1px solid rgba(212, 166, 74, 0.08);
-  color: rgba(245, 241, 232, 0.28);
+  border-bottom: 1px solid rgba(215, 176, 110, 0.08);
+  color: rgba(255, 255, 255, 0.28);
   font-size: 0.57rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2084,15 +2087,15 @@ select:focus-visible {
 }
 
 .track-row:hover {
-  background: rgba(212, 166, 74, 0.035);
+  background: rgba(215, 176, 110, 0.035);
 }
 
 .track-row.selected {
-  background: rgba(212, 166, 74, 0.075);
+  background: rgba(215, 176, 110, 0.075);
 }
 
 .track-row.dragging {
-  background: rgba(212, 166, 74, 0.08);
+  background: rgba(215, 176, 110, 0.08);
   opacity: 0.5;
 }
 
@@ -2100,7 +2103,7 @@ select:focus-visible {
   padding: 0.25rem;
   border: 0;
   background: transparent;
-  color: rgba(245, 241, 232, 0.26);
+  color: rgba(255, 255, 255, 0.26);
   cursor: grab;
   font-size: 1rem;
 }
@@ -2129,10 +2132,10 @@ select:focus-visible {
   flex: 0 0 38px;
   height: 38px;
   place-items: center;
-  border: 1px solid rgba(212, 166, 74, 0.16);
+  border: 1px solid rgba(215, 176, 110, 0.16);
   border-radius: 3px;
   background:
-    repeating-radial-gradient(circle, transparent 0 4px, rgba(212, 166, 74, 0.08) 5px),
+    repeating-radial-gradient(circle, transparent 0 4px, rgba(215, 176, 110, 0.08) 5px),
     #0b0907;
   color: var(--gold-muted);
   font: italic 400 0.64rem var(--font-serif);
@@ -2157,16 +2160,16 @@ select:focus-visible {
 
 .track-identity small {
   margin-top: 0.3rem;
-  color: rgba(245, 241, 232, 0.55);
+  color: rgba(255, 255, 255, 0.55);
   font-size: 0.72rem;
 }
 
 .mood-tag {
   width: fit-content;
   padding: 0.25rem 0.5rem;
-  border: 1px solid rgba(212, 166, 74, 0.14);
+  border: 1px solid rgba(215, 176, 110, 0.14);
   border-radius: 999px;
-  color: rgba(212, 166, 74, 0.72);
+  color: rgba(215, 176, 110, 0.72);
   font-size: 0.59rem;
   letter-spacing: 0.06em;
 }
@@ -2183,7 +2186,7 @@ select:focus-visible {
   grid-area: 1 / 1;
   height: 3px;
   border-radius: 999px;
-  background: rgba(245, 241, 232, 0.09);
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .energy-meter i {
@@ -2195,7 +2198,7 @@ select:focus-visible {
 
 .energy-meter small,
 .duration-cell {
-  color: rgba(245, 241, 232, 0.62);
+  color: rgba(255, 255, 255, 0.62);
   font-size: 0.78rem;
 }
 
@@ -2208,10 +2211,10 @@ select:focus-visible {
 .track-actions button {
   min-height: 44px;
   padding: 0.65rem 0.9rem;
-  border: 1px solid rgba(212, 166, 74, 0.14);
+  border: 1px solid rgba(215, 176, 110, 0.14);
   border-radius: 5px;
   background: transparent;
-  color: rgba(245, 241, 232, 0.5);
+  color: rgba(255, 255, 255, 0.5);
   cursor: pointer;
   font-size: 0.76rem;
   font-weight: 700;
@@ -2279,7 +2282,7 @@ select:focus-visible {
 .library-empty-state p {
   max-width: 31rem;
   margin: 0.75rem auto 1.3rem;
-  color: rgba(245, 241, 232, 0.43);
+  color: rgba(255, 255, 255, 0.43);
   font-size: 0.78rem;
   line-height: 1.7;
 }
@@ -2290,17 +2293,17 @@ select:focus-visible {
   align-items: center;
   justify-content: flex-end;
   padding: 0.85rem 1.1rem;
-  border-top: 1px solid rgba(212, 166, 74, 0.08);
-  color: rgba(245, 241, 232, 0.42);
+  border-top: 1px solid rgba(215, 176, 110, 0.08);
+  color: rgba(255, 255, 255, 0.42);
   font-size: 0.64rem;
 }
 
 .library-pagination button {
   padding: 0.4rem 0.65rem;
-  border: 1px solid rgba(212, 166, 74, 0.16);
+  border: 1px solid rgba(215, 176, 110, 0.16);
   border-radius: 3px;
   background: transparent;
-  color: rgba(245, 241, 232, 0.62);
+  color: rgba(255, 255, 255, 0.62);
   cursor: pointer;
   font-size: 0.62rem;
 }
@@ -2318,7 +2321,7 @@ select:focus-visible {
   margin-top: 1rem;
   padding: 1.4rem 1.5rem;
   border-style: dashed;
-  background: rgba(212, 166, 74, 0.025);
+  background: rgba(215, 176, 110, 0.025);
 }
 
 .drop-zone-icon {
@@ -2326,7 +2329,7 @@ select:focus-visible {
   width: 44px;
   height: 44px;
   place-items: center;
-  border: 1px solid rgba(212, 166, 74, 0.25);
+  border: 1px solid rgba(215, 176, 110, 0.25);
   border-radius: 50%;
   color: var(--gold);
   font-size: 1.1rem;
@@ -2340,13 +2343,13 @@ select:focus-visible {
 
 .drop-zone p {
   margin: 0.3rem 0 0;
-  color: rgba(245, 241, 232, 0.38);
+  color: rgba(255, 255, 255, 0.38);
   font-size: 0.67rem;
 }
 
 .drop-zone button {
   padding: 0.58rem 0.9rem;
-  border: 1px solid rgba(212, 166, 74, 0.34);
+  border: 1px solid rgba(215, 176, 110, 0.34);
   border-radius: 4px;
   background: transparent;
   color: var(--gold-bright);
@@ -2356,7 +2359,7 @@ select:focus-visible {
 
 .journey-panel {
   background:
-    radial-gradient(circle at 15% 30%, rgba(212, 166, 74, 0.09), transparent 25rem),
+    radial-gradient(circle at 15% 30%, rgba(215, 176, 110, 0.09), transparent 25rem),
     linear-gradient(145deg, rgba(28, 23, 17, 0.76), rgba(12, 10, 8, 0.95));
 }
 
@@ -2383,7 +2386,7 @@ select:focus-visible {
 
 .journey-copy > p:last-child {
   margin: 0;
-  color: rgba(245, 241, 232, 0.48);
+  color: rgba(255, 255, 255, 0.48);
   font-size: 0.78rem;
   line-height: 1.8;
 }
@@ -2393,7 +2396,7 @@ select:focus-visible {
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
   padding: 1.4rem;
-  border: 1px solid rgba(212, 166, 74, 0.16);
+  border: 1px solid rgba(215, 176, 110, 0.16);
   border-radius: 6px;
   background: rgba(3, 3, 3, 0.33);
 }
@@ -2401,7 +2404,7 @@ select:focus-visible {
 .journey-controls label {
   display: grid;
   gap: 0.5rem;
-  color: rgba(245, 241, 232, 0.45);
+  color: rgba(255, 255, 255, 0.45);
   font-size: 0.62rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2410,7 +2413,7 @@ select:focus-visible {
 .journey-controls select {
   width: 100%;
   padding: 0.65rem 0.7rem;
-  border: 1px solid rgba(212, 166, 74, 0.18);
+  border: 1px solid rgba(215, 176, 110, 0.18);
   border-radius: 4px;
   background: #0c0a08;
   color: var(--cream);
@@ -2425,10 +2428,10 @@ select:focus-visible {
   gap: 0.35rem;
   align-items: end;
   padding: 1rem;
-  border: 1px solid rgba(212, 166, 74, 0.1);
+  border: 1px solid rgba(215, 176, 110, 0.1);
   border-radius: 4px;
   background:
-    linear-gradient(rgba(212, 166, 74, 0.04) 1px, transparent 1px) 0 0 / 100% 25%,
+    linear-gradient(rgba(215, 176, 110, 0.04) 1px, transparent 1px) 0 0 / 100% 25%,
     rgba(0, 0, 0, 0.2);
 }
 
@@ -2462,7 +2465,7 @@ select:focus-visible {
   gap: 0.7rem;
   align-items: center;
   padding: 0.85rem 1rem;
-  border: 1px solid rgba(212, 166, 74, 0.36);
+  border: 1px solid rgba(215, 176, 110, 0.36);
   border-radius: 5px;
   background: #18130e;
   box-shadow: 0 15px 50px rgba(0, 0, 0, 0.45);
@@ -2488,10 +2491,10 @@ select:focus-visible {
 .track-editor {
   width: min(100%, 34rem);
   padding: 1.7rem;
-  border: 1px solid rgba(212, 166, 74, 0.3);
+  border: 1px solid rgba(215, 176, 110, 0.3);
   border-radius: 8px;
   background:
-    radial-gradient(circle at 90% 0%, rgba(212, 166, 74, 0.09), transparent 34%),
+    radial-gradient(circle at 90% 0%, rgba(215, 176, 110, 0.09), transparent 34%),
     #100e0b;
   box-shadow: 0 28px 90px rgba(0, 0, 0, 0.65);
 }
@@ -2517,14 +2520,14 @@ select:focus-visible {
 .track-editor-heading > button {
   border: 0;
   background: transparent;
-  color: rgba(245, 241, 232, 0.55);
+  color: rgba(255, 255, 255, 0.55);
   cursor: pointer;
   font-size: 1.5rem;
 }
 
 .track-editor-note {
   margin: 0.9rem 0 1.35rem;
-  color: rgba(245, 241, 232, 0.46);
+  color: rgba(255, 255, 255, 0.46);
   font-size: 0.72rem;
   line-height: 1.6;
 }
@@ -2547,14 +2550,14 @@ select:focus-visible {
 .duplicate-review-warning p,
 .track-review-reason {
   margin: 0;
-  color: rgba(245, 241, 232, 0.55);
+  color: rgba(255, 255, 255, 0.55);
   font-size: 0.68rem;
   line-height: 1.55;
 }
 
 .duplicate-review-warning > span {
   margin-top: 0.3rem;
-  color: rgba(245, 241, 232, 0.34);
+  color: rgba(255, 255, 255, 0.34);
   font-size: 0.56rem;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -2571,7 +2574,7 @@ select:focus-visible {
   gap: 0.65rem;
   align-items: flex-start;
   margin-top: 0.45rem;
-  color: rgba(245, 241, 232, 0.68);
+  color: rgba(255, 255, 255, 0.68);
   cursor: pointer;
   font-size: 0.67rem;
   line-height: 1.45;
@@ -2589,19 +2592,19 @@ select:focus-visible {
 .track-review-reason {
   margin: -0.35rem 0 1.35rem;
   padding: 0.75rem 0.85rem;
-  border-left: 2px solid rgba(212, 166, 74, 0.45);
-  background: rgba(212, 166, 74, 0.045);
+  border-left: 2px solid rgba(215, 176, 110, 0.45);
+  background: rgba(215, 176, 110, 0.045);
 }
 
 .track-review-reason strong {
-  color: rgba(245, 241, 232, 0.78);
+  color: rgba(255, 255, 255, 0.78);
 }
 
 .track-editor > label {
   display: grid;
   gap: 0.45rem;
   margin-top: 0.85rem;
-  color: rgba(245, 241, 232, 0.58);
+  color: rgba(255, 255, 255, 0.58);
   font-size: 0.64rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -2609,14 +2612,14 @@ select:focus-visible {
 }
 
 .track-editor > label span {
-  color: rgba(245, 241, 232, 0.25);
+  color: rgba(255, 255, 255, 0.25);
   font-weight: 400;
 }
 
 .track-editor input {
   width: 100%;
   padding: 0.72rem 0.8rem;
-  border: 1px solid rgba(212, 166, 74, 0.17);
+  border: 1px solid rgba(215, 176, 110, 0.17);
   border-radius: 4px;
   outline: 0;
   background: rgba(255, 255, 255, 0.025);
@@ -2627,7 +2630,7 @@ select:focus-visible {
 
 .track-editor input:focus {
   border-color: var(--gold-muted);
-  box-shadow: 0 0 0 3px rgba(212, 166, 74, 0.08);
+  box-shadow: 0 0 0 3px rgba(215, 176, 110, 0.08);
 }
 
 .track-editor-actions {
@@ -2640,10 +2643,10 @@ select:focus-visible {
 
 .track-editor-actions button {
   padding: 0.65rem 0.8rem;
-  border: 1px solid rgba(212, 166, 74, 0.18);
+  border: 1px solid rgba(215, 176, 110, 0.18);
   border-radius: 4px;
   background: transparent;
-  color: rgba(245, 241, 232, 0.62);
+  color: rgba(255, 255, 255, 0.62);
   cursor: pointer;
   font-size: 0.65rem;
 }
@@ -2828,7 +2831,7 @@ select:focus-visible {
     height: 64px;
     grid-template-columns: repeat(2, 1fr);
     padding: 0.45rem;
-    border: 1px solid rgba(212, 166, 74, 0.18);
+    border: 1px solid rgba(215, 176, 110, 0.18);
     background: rgba(8, 7, 6, 0.97);
     backdrop-filter: blur(16px);
   }
