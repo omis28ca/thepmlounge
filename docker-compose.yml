@@ -67,7 +67,8 @@ services:
   # zoomblackmagic.com station's Caddy container. That shared Caddy (in
   # /home/pmadmin/zoomblackmagic) reverse-proxies music/musicadmin/musicuploads/
   # stream.thepmlounge.com into this stack's web/api/minio/mediamtx/
-  # icecast-production over the external `edge_shared` network below.
+  # icecast-production - see infra/attach-edge-shared.sh and the `networks`
+  # section at the bottom of this file for how and why.
 
   web:
     <<: *service-security
@@ -94,9 +95,6 @@ services:
     networks:
       app:
         ipv4_address: 172.31.10.10
-      edge_shared:
-        aliases:
-          - pmlounge-web
     healthcheck:
       test:
         [
@@ -126,9 +124,6 @@ services:
       app:
         ipv4_address: 172.31.10.3
       data:
-      edge_shared:
-        aliases:
-          - pmlounge-api
     depends_on:
       postgres:
         condition: service_healthy
@@ -212,9 +207,6 @@ services:
       app:
         ipv4_address: 172.31.10.11
       data:
-      edge_shared:
-        aliases:
-          - pmlounge-minio
     healthcheck:
       test:
         [
@@ -276,9 +268,6 @@ services:
         ipv4_address: 172.31.10.14
       playout:
         ipv4_address: 172.31.30.2
-      edge_shared:
-        aliases:
-          - pmlounge-mediamtx
     depends_on:
       api:
         condition: service_healthy
@@ -358,9 +347,6 @@ services:
         ipv4_address: 172.31.10.17
       playout:
         ipv4_address: 172.31.30.3
-      edge_shared:
-        aliases:
-          - pmlounge-icecast
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/status-json.xsl"]
       interval: 10s
@@ -581,13 +567,17 @@ networks:
     ipam:
       config:
         - subnet: 172.31.30.0/24
-  # Pre-created once with: docker network create --subnet 172.28.0.0/24 radio_edge_shared
-  # Shared with the zoomblackmagic.com station's Caddy container so it can
-  # reverse-proxy into this stack without either stack running its own
-  # Caddy on the host's single 80/443.
-  edge_shared:
-    external: true
-    name: radio_edge_shared
+  # `radio_edge_shared` (shared with the zoomblackmagic.com station's Caddy,
+  # so it can reverse-proxy into this stack without either stack running its
+  # own Caddy on the host's single 80/443) is deliberately NOT declared here.
+  # Compose auto-registers a service's plain name as a DNS alias on every
+  # network it joins, with no way to suppress it - so if web/api/minio/
+  # mediamtx/icecast-production connect to a network shared with the other
+  # station, whose services happen to share these exact same plain names,
+  # Docker's embedded DNS resolution for "api"/"web"/etc. becomes ambiguous
+  # across both stacks. This took down the other station's admin login when
+  # it first happened. Run infra/attach-edge-shared.sh after `docker compose
+  # up` instead - it connects each service with ONLY its pmlounge-* alias.
 
 volumes:
   minio_data:

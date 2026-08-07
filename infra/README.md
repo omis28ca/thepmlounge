@@ -106,26 +106,31 @@ Build and start the public site, API, worker, database, and storage services:
 
 ```bash
 docker compose up -d --build
+./infra/attach-edge-shared.sh
 docker compose ps
-docker compose logs --tail=200 api ingestion-worker caddy
+docker compose logs --tail=200 api ingestion-worker
 ```
 
-The Caddyfile is baked into the Caddy image so `--build` applies security-policy
-changes instead of leaving the running process on an older bind-mounted copy.
+This deployment runs no Caddy of its own - see the `networks` section at the
+bottom of docker-compose.yml for why - so `infra/attach-edge-shared.sh` must
+run after every `docker compose up` that (re)creates web, api, minio,
+mediamtx, or icecast-production, or the zoomblackmagic.com station's Caddy
+won't be able to reach this stack. It's safe to re-run any time.
+
 After every deployment, verify that the protected Studio origin permits its own
 microphone and output-device chooser:
 
 ```bash
-docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile
 curl -sSI "https://${ADMIN_DOMAIN}/admin" \
   | grep -i '^permissions-policy:'
 ```
 
 The result must include both `microphone=(self)` and `speaker-selection=(self)`.
 A result containing `microphone=()` blocks Chrome before it can display an
-Allow/Block prompt. If an older installation is still using the former bind
-mount, rebuild and recreate Caddy once with
-`docker compose up -d --build --force-recreate caddy`.
+Allow/Block prompt. This policy is set by the zoomblackmagic.com station's
+Caddy, not anything in this repo - validate and rebuild it there:
+`cd /home/pmadmin/zoomblackmagic && docker compose build caddy && docker
+compose up -d --force-recreate caddy`.
 
 Then:
 
